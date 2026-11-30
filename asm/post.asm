@@ -1247,23 +1247,31 @@ draw_floppies:
     shl  bx, 1
     mov  si, [cs:bx + fdd_names]
 %ifdef ROUND6B
+    push dx
     call value_at
-    push ax
-    call bub_cfg                   ; Swap Floppy Drives On: the marker
+    push cx
+    call bub_cfg                   ; Swap Floppy Drives On: the label's mark
+    pop  cx
+    pop  dx
     test al, 8
-    pop  ax
-    jnz  fd_mark
-    ret
+    jz   .r
+    sub  dl, C_VAL - C_LBL - 8     ; the colon of "Floppy A:" / "Floppy B:"
+    jmp  fd_lbl
+.r: ret
+%if C_VAL - C_LBL != C_RVAL - C_RLBL
+%error "the floppy labels' colons are found from the value columns"
+%endif
 
-; fd_mark (0.7.4): after a floppy's value (ES:DI, AH its attribute), CL =
-; 0 for A:, 1 for B:: " <-> B:" / " <-> A:", the letter DOS gives the drive
-; with Swap Floppy Drives On. SI and DI change.
-fd_mark:
+; fd_lbl (0.7.5): Swap Floppy Drives On: the colon of a floppy's label at DX
+; becomes "<->B:" (CL = 0, drive A:) or "<->A:" (CL = 1), in the label
+; colour: "Floppy A<->B:", the letter DOS gives the drive. AX SI DI change.
+fd_lbl:
     mov  si, s_fdswa
     or   cl, cl
     jz   .p
     mov  si, s_fdswb
-.p: jmp  pstr
+.p: mov  al, AT_LABEL
+    jmp  text_at
 %else
     jmp  value_at
 %endif
@@ -2247,7 +2255,7 @@ port_names: db "COM1COM2COM3COM4LPT1LPT2LPT3"
 fdd_names:  dw s_none, s_fd360, s_fd12, s_fd720, s_fd144, s_unknown
 
 %ifdef ROUND6B
-%define BUB_VER "0.7.4"
+%define BUB_VER "0.7.6"
 %elifdef ROUND6A
 %define BUB_VER "0.6.1"
 %else
@@ -2299,8 +2307,8 @@ s_fd12:     db "1.2 MB, 5", 0xAC, '"', 0
 s_fd720:    db "720 KB, 3", 0xAB, '"', 0
 s_fd144:    db "1.44 MB, 3", 0xAB, '"', 0
 %ifdef ROUND6B
-s_fdswa:    db " ", 0x1D, " B:", 0         ; 0.7.4: Swap Floppy Drives On
-s_fdswb:    db " ", 0x1D, " A:", 0
+s_fdswa:    db 0x1D, "B:", 0                 ; Swap Floppy Drives On (fd_lbl)
+s_fdswb:    db 0x1D, "A:", 0
 %endif
 s_main:     db "Main", 0
 s_video:    db "Video", 0

@@ -28,6 +28,9 @@ Parts:
            reads both drives with swapped numbers (AH=08h's DL, an error from
            the empty drive); A:+B:; no hard disk (INT 13h taken instead of
            40h); C: then A:; the boot-path stack; the POST screen's markers
+  fpu      0.7.6 (from branch v074-fpu-line): Standard page, row 19 with a 287
+           fitted (2048 and 14336 KB extended): fits in 80 columns, nothing
+           wraps into row 20
   v074s    0.7.4 in setup: the Advanced field, the markers on the Standard and
            Summary pages, saved in 3Eh bit 3
   v073     0.7.3: the memory test's key line (and A/C, DEL shown at once),
@@ -163,7 +166,7 @@ def screen_case(img, ref):
     ra, rb = rows(a), rows(b)
     diff = [i for i in range(25) if ra[i] != rb[i]]
     check(diff == [0, 5, 8, 11], 'rows that differ: %s (title, BIOS, memory line, C:\'s "Auto" (0.7.3))' % diff)
-    check(rb[0].startswith(' BUBios/286 0.7.4 ') and rb[5].strip().endswith('BUBios/286 0.7.4'), 'version 0.7.4')
+    check(rb[0].startswith(' BUBios/286 %s ' % T.VER) and rb[5].strip().endswith('BUBios/286 ' + T.VER), 'version ' + T.VER)
     check(a.stop == b.stop == 'int19', 'both reach INT 19h')
     check(bytes(b.mu.mem_read(0x4F0, 16)) == bytes(16), '40:F0-FF cleared at INT 19h (no boot key)')
 
@@ -443,7 +446,7 @@ def v074_case(img, ref):
     check(v40 == FS and v13 == (0xA15F, 0xF000), 'INT 40h = F000:%04X (fs_int), INT 13h still the hard disk code' % v40[0])
     check(units == [1], 'the controller read only the B: connector (units %s)' % units)
     check(depth is not None and depth <= 160 - 64, 'boot-path stack %s bytes (0.7.3: 82; budget 160)' % depth)
-    check(norm_sp(r[9]) == 'Floppy A: None %s B: Floppy B: 1.44 MB, 3½" %s A:' % (MK, MK), 'On, POST row 9: %r' % norm_sp(r[9]))
+    check(norm_sp(r[9]) == 'Floppy A%sB: None Floppy B%sA: 1.44 MB, 3½"' % (MK, MK), 'On, POST row 9: %r' % norm_sp(r[9]))
     # 3. On, both connectors
     p, t, v40, v13, units, depth, r = boot(cmos(0x44, SW), a=fswap_disk('A'), b=fswap_disk('B'))
     check(t == 'Disk B DL=00 rd 00 00 SEC2-B rd 01 00 SEC2-A 08h 04 02 end', 'On, A:+B:: B: boots, 01h reads the A: connector: "%s"' % t)
@@ -476,25 +479,43 @@ def v074s_case(img, ref):
     check(h.startswith("On: the drive on the B: connector is A: (and boots)"), 'help: %s' % h[:60])
     T.press(p, [T.PGDN]); check(T.our_value(p, 'swp') == 'On', 'PgDn: On')
     T.press(p, [TAB] * 4); r = rows(p)
-    check(norm_sp(r[4]).endswith('Floppy A: 1.44 MB, 3½" %s B:' % MK) and norm_sp(r[5]).endswith('Floppy B: 1.44 MB, 3½" %s A:' % MK),
+    check(norm_sp(r[4]).endswith('Floppy A%sB: 1.44 MB, 3½"' % MK) and norm_sp(r[5]).endswith('Floppy B%sA: 1.44 MB, 3½"' % MK),
           'Summary: %r / %r' % (norm_sp(r[4])[-26:], norm_sp(r[5])[-26:]))
     T.press(p, [TAB]); r = rows(p)
-    check(norm_sp(r[7]) == 'Floppy drive A: 1.44 MB, 3½" %s B:' % MK and norm_sp(r[8]) == 'Floppy drive B: 1.44 MB, 3½" %s A:' % MK,
+    check(norm_sp(r[7]) == 'Floppy drive A%sB: 1.44 MB, 3½"' % MK and norm_sp(r[8]) == 'Floppy drive B%sA: 1.44 MB, 3½"' % MK,
           'Standard: %r / %r' % (norm_sp(r[7]), norm_sp(r[8])))
     T.our_set(p, 'fda', '1.2 MB, 5¼"'); r = rows(p)
-    check(norm_sp(r[7]) == 'Floppy drive A: 1.2 MB, 5¼" %s B:' % MK, 'A: changed: the marker drawn again: %r' % norm_sp(r[7]))
+    check(norm_sp(r[7]) == 'Floppy drive A%sB: 1.2 MB, 5¼"' % MK, 'A: changed, the field redrawn: the label keeps its mark: %r' % norm_sp(r[7]))
     T.our_set(p, 'fda', '1.44 MB, 3½"')
     saved = T.our_save(p)
     check(saved is not None and saved[0x3E] == 0x08 and saved[0x3F] == 0x08 ^ 0xA5 and saved[0x10] == 0x44,
           'saved: CMOS 3Eh = %s, 3Fh check, 10h = %s' % (saved and '%02X' % saved[0x3E], saved and '%02X' % saved[0x10]))
     p = T.enter(img, cmos=cmos(0x44, 0x08 | 0x24))         # On with the other settings: only bit 3 changes
     T.our_set(p, 'swp', 'Off')
+    T.press(p, [TAB] * 4); r = rows(p)
+    check(MK not in r[4] + r[5] and norm_sp(r[4]).endswith('Floppy A: 1.44 MB, 3½"'), 'Off: Summary without the mark: %r' % norm_sp(r[4])[-24:])
     saved = T.our_save(p)
     check(saved is not None and saved[0x3E] == 0x24 and saved[0x3F] == 0x24 ^ 0xA5, 'Off again: 3Eh = %s' % (saved and '%02X' % saved[0x3E]))
 
+def fpu_case(img, ref):
+    print('the Standard page\'s memory / coprocessor line with a 287 fitted (branch v074-fpu-line)')
+    for ext in (2048, 14336):          # 14336: five digits (the emulator maps up to 15 MB)
+        p = T.enter(img, fpu=True, ext_kb=ext); T.press(p, [TAB])
+        r = rows(p)
+        check(T.frame(p)[0] == 1, 'Standard page (%d KB)' % ext)
+        check(norm(r[19]) == 'Base memory 640 KB Extended memory %d KB Coprocessor 287 present' % ext,
+              'row 19: %s' % norm(r[19]))
+        check(len(r[19]) <= 78 and r[20] == '', 'fits in the row: ends at column %d, row 20 empty' % (len(r[19]) - 1))
+        check(r[19].index('Extended') == 28,
+              '"Extended memory" under the value column (28)')
+        check(r[19].index('Extended memory %d KB' % ext) + len('Extended memory %d KB' % ext) < r[19].index('Coprocessor'),
+              'a gap before "Coprocessor"')
+    p = T.enter(img); T.press(p, [TAB])
+    check(norm(rows(p)[19]) == 'Base memory 640 KB Extended memory 3072 KB Coprocessor None', 'no 287: %s' % norm(rows(p)[19]))
+
 PARTS = {'umb': umb_case, 'bar': bar_case, 'screen': screen_case, 'info': info_case, 'part': part_case,
          'speed': speed_case, 'mem': mem_case, 'stack': stack_case, 'bootkey': bootkey_case, 'v073': v073_case,
-         'v074': v074_case, 'v074s': v074s_case}
+         'v074': v074_case, 'v074s': v074s_case, 'fpu': fpu_case}
 
 if __name__ == '__main__':
     img, ref = open(ROM, 'rb').read(), open(REF, 'rb').read()

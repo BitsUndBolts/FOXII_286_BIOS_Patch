@@ -50,10 +50,15 @@ and emulators are the reference for the method.
   AMI ROM Diagnostics), 5b (POST screen), 6a (setup), 6b (tools), each on
   its own branch built on the previous one. `main` holds only
   board-confirmed ROMs; a round is merged after Alex confirms it.
-- **0.7.4** (emulator tests pass, to burn) is in `main` on top of 0.7.3 (Alex: directly on main): Swap
+- **0.7.6** (to burn) = 0.7.5 + the commit of branch `v074-fpu-line` applied by hand (not merged): `Extended memory`
+  at col 28 and `Coprocessor` at 55 on the Standard page (a 287 line wrapped into row 20); test `tools_test.py fpu`
+  (`fpu=True`). The branch's own 0.7.4 number was never burned; that branch is done.
+- **0.7.5** (0.7.4 = first layout, never burned) is in `main` on top of 0.7.3 (Alex: directly on main): Swap
   Floppy Drives, CMOS 3Eh bit 3. `fs_install` (first in `boot_seq`, INT 19h) points the vector that
   still holds AMI's floppy entry F000:EC59 (INT 40h after A857, else INT 13h) at `fs_int` (DL 0<->1;
-  AH=08h's DL not flipped back). Setup and POST show the drives as connected, marker 1Dh `↔ A:`.
+  AH=08h's DL not flipped back). Setup and POST show the drives as connected, the mark in the label:
+  `Floppy B↔A:` (1Dh; `fd_lbl` post.asm, `sx_fdfld` on every field redraw in setup.asm).
+  From 0.7.5 `build.py 6b` also writes `binary/FOXII_BUBIOS_<ver>*.BIN` (Alex: name ROMs by version).
   DOS 5/6.22 boot sectors read with BPB byte 24h (00h on every floppy, FORMAT B: too), never DL.
   Tests: `tools_test.py v074` (post_emu has `floppy_b`). Screen rows: split on '\n', not splitlines().
 - **0.7.3** (works on the board, 2026-11-21) is in `main` on top of 0.7.2 (Alex: "just one change", no branch): with Auto-Detect On

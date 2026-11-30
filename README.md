@@ -4,7 +4,7 @@
 
 This is the 286 sibling of the SOYO SY-019L1 project ([BitsUndBolts/SOYO_SY-019L1_504_Patch](https://github.com/BitsUndBolts/SOYO_SY-019L1_504_Patch), locally `P:\git\SOYO_SY-019L1_504_Patch`), which did the same for a 1992 AMI 386 BIOS. That project's guides and emulators are the starting point; this folder records what is different on a 286 and every step taken, so it can become a guide of its own.
 
-**Status: Step 1 (ECHS) works on the board (1 GB card: existing DOS 6.22 install, reads, writes, boot from C:; 8 GB card: 971/255/63, formatted and booting; the 2 GB card is still to test). Step 2 (INT 06h message) works on the board (MS-DOS 7.1 boot floppy). Step 3 (IDE auto-detection) works on the board (detection, boot in the same POST, unplugged C: and D:); its second build fixes garbage after the copyright line on a warm boot. Step 4 (a 386 boot floppy in A: is skipped and C: boots) works on the board; it contains the second Step 3 build. Round 5a (the AMI ROM Diagnostics removed, 28 KB free), round 5b (the POST screen of BUBios/286) and round 6a (the setup of BUBios/286 with a boot order and the Auto-Detect switch) **work on the board as 0.6.1** (5a and 5b inside 6a; 0.6's five findings fixed; tested by Alex on 2026-11-19): merged into `main`. **Round 6b (the tools, HT12UMB.SYS in the ROM, the boot key, Base/XMS/EMS on the POST screen, the EMS memory-bar fix): **works on the board as 0.7.1** (all tools, HT12UMB.SYS written from the ROM and loaded, the EMS pages tested through the HT12 window); **0.7.2** only moves `Done.` in the memory test up to one row below the results. Squash-merged into `main` on 2026-11-19. **0.7.3** (in `main`) **works on the board** (Alex, 2026-11-21): with Auto-Detect On every drive that answers gets its own geometry (as BUBios on the SOYO), the memory test's status bar names ESC, DEL and A/C, and DEL works at AMI's `Press <F1> to RESUME` prompt. **0.7.4** (in `main`, emulator tests pass, **to burn**): **Swap Floppy Drives** in setup (Advanced), for a floppy on the B: connector.**
+**Status: Step 1 (ECHS) works on the board (1 GB card: existing DOS 6.22 install, reads, writes, boot from C:; 8 GB card: 971/255/63, formatted and booting; the 2 GB card is still to test). Step 2 (INT 06h message) works on the board (MS-DOS 7.1 boot floppy). Step 3 (IDE auto-detection) works on the board (detection, boot in the same POST, unplugged C: and D:); its second build fixes garbage after the copyright line on a warm boot. Step 4 (a 386 boot floppy in A: is skipped and C: boots) works on the board; it contains the second Step 3 build. Round 5a (the AMI ROM Diagnostics removed, 28 KB free), round 5b (the POST screen of BUBios/286) and round 6a (the setup of BUBios/286 with a boot order and the Auto-Detect switch) **work on the board as 0.6.1** (5a and 5b inside 6a; 0.6's five findings fixed; tested by Alex on 2026-11-19): merged into `main`. **Round 6b (the tools, HT12UMB.SYS in the ROM, the boot key, Base/XMS/EMS on the POST screen, the EMS memory-bar fix): **works on the board as 0.7.1** (all tools, HT12UMB.SYS written from the ROM and loaded, the EMS pages tested through the HT12 window); **0.7.2** only moves `Done.` in the memory test up to one row below the results. Squash-merged into `main` on 2026-11-19. **0.7.3** (in `main`) **works on the board** (Alex, 2026-11-21): with Auto-Detect On every drive that answers gets its own geometry (as BUBios on the SOYO), the memory test's status bar names ESC, DEL and A/C, and DEL works at AMI's `Press <F1> to RESUME` prompt. **0.7.6** (in `main`, **to burn**): **Swap Floppy Drives** in setup (Advanced), for a floppy on the B: connector (0.7.5; 0.7.4 was its first layout, not burned), and `Coprocessor 287 present` on the Standard page no longer wraps (from branch `v074-fpu-line`). From 0.7.5 on the ROM is also written as `binary/FOXII_BUBIOS_<version>*.BIN`.**
 
 ## Plan
 
@@ -20,7 +20,7 @@ The work goes in small steps. Each one is tested in the emulator, then burned an
 | 2 | 5a | Remove the AMI ROM Diagnostics (28 KB) to make room | **emulator tests pass, to burn** (branch `stage2-5a-no-diagnostics`) |
 | 2 | 5b | Full-screen POST display in the style of BUBios | **emulator tests pass, to burn** (branch `stage2-5b-post-screen`) |
 | 3 | 6a | BUBios-style setup: tabs, Summary page, no three-item menu, **boot order** option, auto-detect switch | 0.6 **works on the board**; **0.6.1** (board-test fixes) emulator tests pass, **to burn** (branch `stage3-6a-setup`) |
-| 3 | 6b | Our own tools (disk info, partition check, disk speed, memory test with EMS pages, HT12UMB.SYS in the ROM), the one-time boot key | **works on the board** as 0.7.1 / 0.7.2; **0.7.3** (auto-detect of every drive, the key line, DEL at the F1 prompt) **works on the board**; **0.7.4** (Swap Floppy Drives) **to burn** |
+| 3 | 6b | Our own tools (disk info, partition check, disk speed, memory test with EMS pages, HT12UMB.SYS in the ROM), the one-time boot key | **works on the board** as 0.7.1 / 0.7.2; **0.7.3** (auto-detect of every drive, the key line, DEL at the F1 prompt) **works on the board**; **0.7.6** (Swap Floppy Drives, the 287 line) **to burn** |
 
 Stages 2 and 3 follow [`docs/PLAN_STAGES_2_3.md`](docs/PLAN_STAGES_2_3.md): one round per branch, each built on the one before; `main` only gets a round after its ROM is confirmed on the board.
 
@@ -32,7 +32,7 @@ Stage 1 fits in the existing free space (about 1.5 KB; Steps 1-4 use 1,443 bytes
 
 | ROM | What | MD5 (CPU image) | Status |
 |---|---|---|---|
-| `binary/FOXII_STEP6B.BIN` | round 6b (0.7.4): 6a + the tools, HT12UMB.SYS at F000:6000, the one-time boot key, the Base/XMS/EMS line, the EMS bar fix; 0.7.3: auto-detect of every drive, the memory test's key line, DEL at the F1 prompt; 0.7.4: Swap Floppy Drives | `a916b5990a5b4062cf276e3218bea0f4` | emulator tests pass, **to burn** (`python3 py/build.py 6b`). 0.7.3 (`14880dad...`) and 0.7.2 (`86a6a30a...`), in the git history, work on the board |
+| `binary/FOXII_BUBIOS_0_7_6.BIN` = `binary/FOXII_STEP6B.BIN` | round 6b (0.7.6): 6a + the tools, HT12UMB.SYS at F000:6000, the one-time boot key, the Base/XMS/EMS line, the EMS bar fix; 0.7.3: auto-detect of every drive, the memory test's key line, DEL at the F1 prompt; 0.7.5: Swap Floppy Drives; 0.7.6: the 287 line on the Standard page fits | `29f4d1094e05f2a5d6a6671ee47c5162` | **to burn** (`python3 py/build.py 6b` writes both names). 0.7.3 (`14880dad...`) and 0.7.2 (`86a6a30a...`), in the git history, work on the board |
 | `binary/FOXII_STEP6A.BIN` | round 6a (0.6.1): 5b + the setup, boot order, Auto-Detect switch, and the board-test fixes | `39f360b612da32e4b4517abea2d15343` | **works on the board** (`python3 py/build.py 6a` rebuilds it byte for byte); contains 5a and 5b |
 | `binary/FOXII_STEP5B.BIN` | round 5b: 5a + the POST screen | `1676da04973658527b52e0da40fcaf06` | emulator tests pass, **to burn** (`python3 py/build.py 5b`) |
 | `binary/FOXII_STEP5A.BIN` | round 5a: Step 4 without the AMI ROM Diagnostics | `50e1a3bec4e2ee652377b7ab632640a3` | emulator tests pass, **to burn** (`python3 py/build.py 5a`) |
@@ -46,8 +46,11 @@ Burn the chip files, not the CPU image: on **27C256** chips (32 KB, what the soc
 
 | Chip file | MD5 |
 |---|---|
-| `binary/FOXII_STEP6B_EVEN.BIN` | `7bdd0ac93734ff2ad6a5ac2a5ce3129f` |
-| `binary/FOXII_STEP6B_ODD.BIN` | `74b4e3c98e3e7d530fe66d47cb607c39` |
+| `binary/FOXII_BUBIOS_0_7_6_EVEN.BIN` (= `FOXII_STEP6B_EVEN.BIN`) | `e2e43de1452b598da8560cd8385839d2` |
+| `binary/FOXII_BUBIOS_0_7_6_ODD.BIN` (= `FOXII_STEP6B_ODD.BIN`) | `7b5ae7bb7a611177b702447bb487ad04` |
+| `binary/FOXII_BUBIOS_0_7_6_EVEN_32K.BIN` | `a82ee5d7da86b119a228dbf7db694d92` |
+| `binary/FOXII_BUBIOS_0_7_6_ODD_32K.BIN` | `63a9b388002241f484c5e3b4101061ce` |
+| `binary/FOXII_BUBIOS_0_7_5_EVEN.BIN` / `_ODD.BIN` (0.7.5: the swap without the 287 line) | `e85c3d638917f43da49c02e54fd498e7` / `d0c867f749d563fe2792dfb719aebdf4` |
 | `binary/FOXII_STEP6A_EVEN.BIN` | `ceefb346c0457b7e8f6ae5d2d710ad6f` |
 | `binary/FOXII_STEP6A_ODD.BIN` | `5a1e26cda886db81c73325137479337b` |
 | `binary/FOXII_STEP5B_EVEN.BIN` | `c1e01cbb2ff41c99fbc06672548756bc` |
@@ -63,16 +66,17 @@ Burn the chip files, not the CPU image: on **27C256** chips (32 KB, what the soc
 | `binary/FOXII_ECHS_EVEN.BIN` | `7a30d68611e1514da46828cb3d792dbf` |
 | `binary/FOXII_ECHS_ODD.BIN` | `1b163bb1704f834ada271f769e6c923e` |
 
-## Testing 0.7.4 on the board
+## Testing 0.7.6 on the board
 
-Burn `FOXII_STEP6B_EVEN/ODD.BIN` (or the `_32K` files on 27C256). The POST screen and setup say `0.7.4`. With Swap Floppy Drives Off (the default) nothing changed against 0.7.3. The setup for the test: the 3.5" drive on the cable's middle connector (B:), setup's Standard page A: `Not Installed`, B: `1.44 MB, 3½"`, and the MS-DOS 6.22 boot floppy made in B: on 2026-11-30 (`FORMAT B: /S`).
+Burn `FOXII_BUBIOS_0_7_6_EVEN/ODD.BIN` (or the `_32K` files on 27C256). The POST screen and setup say `0.7.6` (0.7.5 is the same without step 7). With Swap Floppy Drives Off (the default) nothing changed against 0.7.3. The setup for the test: the 3.5" drive on the cable's middle connector (B:), setup's Standard page A: `Not Installed`, B: `1.44 MB, 3½"`, and the MS-DOS 6.22 boot floppy made in B: on 2026-11-30 (`FORMAT B: /S`).
 
-1. **Off:** the POST screen's row says `Floppy A:  None` and `Floppy B:  1.44 MB, 3½"`, no markers. With the floppy in the drive the PC boots from C: (the BIOS tries only A:, as before).
-2. **Setup, Advanced:** a new row `Swap Floppy Drives  Off`; its help line explains it. Set it to **On** (PgUp/PgDn). Before saving, the Standard page shows `Floppy drive A:  Not Installed ↔ B:` and `Floppy drive B:  1.44 MB, 3½" ↔ A:`, the Summary the same. Change A:'s type once and back: the marker stays. **F10**, Y.
-3. **On, the floppy in the drive:** the POST screen's row shows both markers; boot order `A: then C:` boots **MS-DOS 6.22 from the floppy** (0.7.3 could not). At the prompt `DIR A:` lists the floppy; `DIR B:` now means the empty A: connector (an error, Abort; or, if DOS counts one drive, it asks for the diskette for B:).
+1. **Off:** the POST screen's row says `Floppy A:  None` and `Floppy B:  1.44 MB, 3½"`, no marks. With the floppy in the drive the PC boots from C: (the BIOS tries only A:, as before).
+2. **Setup, Advanced:** a new row `Swap Floppy Drives  Off`; its help line explains it. Set it to **On** (PgUp/PgDn). Before saving, the Standard page's labels say `Floppy drive A↔B:  Not Installed` and `Floppy drive B↔A:  1.44 MB, 3½"` (the connector, then the letter DOS gives it), the Summary `Floppy A↔B:` / `Floppy B↔A:`. Change A:'s type once and back, move over the rows: the mark stays. **F10**, Y.
+3. **On, the floppy in the drive:** the POST screen says `Floppy A↔B:  None` and `Floppy B↔A:  1.44 MB, 3½"`; boot order `A: then C:` boots **MS-DOS 6.22 from the floppy** (0.7.3 could not). At the prompt `DIR A:` lists the floppy; `DIR B:` now means the empty A: connector (an error, Abort; or, if DOS counts one drive, it asks for the diskette for B:).
 4. **On, no floppy:** C: boots as usual. In DOS `DIR A:` reads the 3.5" drive (put the floppy in), `FORMAT A:` would format it. DOSAI can check the BIOS too: INT 13h AH=08h DL=00h returns BL=04 (1.44 MB) and DL=00h reads sector 1 of the floppy.
 5. **Boot order `C: then A:`** with the swap On: C: boots, and A: is still the 3.5" drive in DOS.
-6. **Off again:** the markers are gone, `DIR B:` reads the drive, as with 0.7.3.
+6. **Off again:** the marks are gone, `DIR B:` reads the drive, as with 0.7.3.
+7. **The 287 line** (from branch `v074-fpu-line`): setup's Standard page, bottom row: `Base memory 640 KB   Extended memory 2048 KB   Coprocessor 287 present` on one row, nothing in the row below; `Extended memory` starts under the value column (`VGA or EGA` above it). Without a 287 the row ends with `Coprocessor None`.
 
 **Keep in mind:** a program that drives the floppy controller itself (some copy tools and copy-protection loaders) still sees the drives as connected. Everything that goes through the BIOS (DOS, FORMAT, DISKCOPY, boot sectors) sees them swapped.
 

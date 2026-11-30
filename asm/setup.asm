@@ -1589,6 +1589,9 @@ s_draw_field:
     jz   .nl
     call text_at
 .nl:pop  si
+%ifdef ROUND6B
+    call sx_fdfld                  ; a floppy's label: the swap mark
+%endif
     mov  dl, [cs:si + 3]
     mov  cl, [cs:si + 5]           ; clear the value
     xor  ch, ch
@@ -1632,24 +1635,9 @@ s_draw_field:
     inc  bx
     shl  ax, 1
     add  bx, ax
-%ifdef ROUND6B
-    mov  dx, [cs:si + 8]           ; the get routine: a floppy drive?
-%endif
     mov  si, [cs:bx]
     pop  bx
-%ifdef ROUND6B
-    mov  ah, bh
-    call pstr
-    mov  cl, 0                     ; 0.7.4: the swap marker after a floppy
-    cmp  dx, fda_get
-    je   sx_fdmark
-    inc  cx
-    cmp  dx, fdb_get
-    je   sx_fdmark
-    ret
-%else
     jmp  .str_bh
-%endif
 .hdt:
     or   ax, ax
     jnz  .h1
@@ -1783,13 +1771,21 @@ x_standard:
     call text_at
     mov  ax, [bp + 0x15]
     call x_kb
-    mov  dx, POS(19, 30)
+%ifdef ROUND6B
+    mov  dx, POS(19, C_SVAL)       ; 0.7.6: was col 30 (with col 58 the 287
+%else                              ; line ran into col 80 and wrapped)
+    mov  dx, POS(19, 30)           ; 6a (0.6.1), board-confirmed: unchanged
+%endif
     mov  si, sx_ext
     mov  al, AT_LABEL
     call text_at
     mov  ax, [bp + 0x17]
     call x_kb
+%ifdef ROUND6B
+    mov  dx, POS(19, 55)           ; 0.7.6: "Coprocessor 287 present" ends at col 77
+%else
     mov  dx, POS(19, 58)
+%endif
     mov  si, sx_fpu
     mov  al, AT_LABEL
     call text_at
@@ -1960,6 +1956,7 @@ s_summary:
     call x_choice
 %ifdef ROUND6B
     mov  cl, 0
+    mov  dx, POS(4, 44 + 8)        ; the colon of "Floppy A:"
     call sx_fdmark
 %endif
     mov  dx, POS(5, 60)
@@ -1968,6 +1965,7 @@ s_summary:
     call x_choice
 %ifdef ROUND6B
     mov  cl, 1
+    mov  dx, POS(5, 44 + 8)
     call sx_fdmark
 %endif
     mov  bl, 0
@@ -2005,15 +2003,32 @@ x_kb0:                             ; AX KB at DI (value colour in AH)
     jmp  pstr
 
 %ifdef ROUND6B
-; sx_fdmark: after a floppy's value (ES:DI, AH its attribute), CL = 0 A:,
-; 1 B:: the swap marker if Swap Floppy Drives is On in the buffer
+; sx_fdmark: Swap Floppy Drives On in the buffer: the colon of a floppy's
+; label at DX becomes the mark (fd_lbl; CL = 0 A:, 1 B:). AX SI DI change.
 sx_fdmark:
-    push ax
     call swp_get
     or   al, al
-    pop  ax
     jz   .r
-    jmp  fd_mark
+    jmp  fd_lbl
+.r: ret
+
+; sx_fdfld: the Standard page drew a field's label (CS:SI the record, DH
+; its row): for the floppy fields the mark on "Floppy drive A:"'s colon.
+; BX DX SI kept.
+sx_fdfld:
+    mov  cl, 0
+    cmp  word [cs:si + 8], fda_get
+    je   .f
+    inc  cx
+    cmp  word [cs:si + 8], fdb_get
+    jne  .r
+.f: push dx
+    push si
+    mov  dl, [cs:si + 2]
+    add  dl, f_fdb - f_fda - 2     ; the colon (the last of its 15 characters)
+    call sx_fdmark
+    pop  si
+    pop  dx
 .r: ret
 %endif
 
@@ -2357,7 +2372,7 @@ h_adt:      db "On: a drive set to Not Installed that answers at boot is set up 
 h_sch:      db "Colours of the setup and the POST screen (also F2/F3).", 0
 %ifdef ROUND6B
 h_swp:      db "On: the drive on the B: connector is A: (and boots), A:'s is B:. Setup and", 10
-            db "POST show them as connected, marked ", 0x1D, " A: / ", 0x1D, " B: (their DOS letters).", 0
+            db "POST show them as connected: Floppy B", 0x1D, "A: is the B: connector, A: in DOS.", 0
 %endif
 h_shd:      db "Copies the main and/or video BIOS into RAM (faster).", 0
 h_scr:      db "Where the BIOS keeps 256 bytes (type-47 tables): 1 = BIOS stack area", 10

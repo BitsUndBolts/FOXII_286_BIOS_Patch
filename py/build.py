@@ -16,7 +16,7 @@
     python3 py/build.py 6b       round 6b (branch stage3-6b-tools): 6a + the tools,
                                  HT12UMB.SYS at F000:6000, the boot key (0.7);
                                  0.7.3: auto-detect of every drive, DEL at F1;
-                                 0.7.4: Swap Floppy Drives
+                                 0.7.4-0.7.6: Swap Floppy Drives, the 287 line
 
 Needs NASM on the PATH; the BIOS's own checksum routines are run on the result
 when Unicorn is installed (pip install unicorn).
@@ -108,9 +108,12 @@ STEPS = {
     # 6b: 0.7.2; 0.7.1 (b1fd81f19b30cbd87ce4b1f433e34476) worked on the board, 0.7.2 moves one line
     # 0.7.3: auto-detect of every drive, the memory test's key line, DEL at the F1 prompt;
     # works on the board (2026-11-21). 0.7.2 (86a6a30af017c77d7042c0bd152bcdd2) worked on the board too
-    # 0.7.4: Swap Floppy Drives (CMOS 3Eh bit 3); 0.7.3 (14880dadef580b6652bd5fe8123d1233) works on the board
+    # 0.7.6: + the 287 line on the Standard page (branch v074-fpu-line, applied by hand)
+    # 0.7.5: Swap Floppy Drives (CMOS 3Eh bit 3), the mark in the label ("Floppy B<->A:"); 0.7.4
+    # (a916b5990a5b4062cf276e3218bea0f4, the mark after the value) was not burned;
+    # 0.7.3 (14880dadef580b6652bd5fe8123d1233) works on the board
     '6b': dict(asm='step6b', out='FOXII_STEP6B', confirmed=None, sections=True,
-               built='a916b5990a5b4062cf276e3218bea0f4'),
+               built='29f4d1094e05f2a5d6a6671ee47c5162'),
 }
 ORDER = [1, 2, 3, 4, '5a', '5b', '6a', '6b']              # build order: a round contains everything before it
 RANK = {k: i for i, k in enumerate(ORDER)}
@@ -389,6 +392,13 @@ def build(step):
     for suffix, blob in files:
         open(out + suffix, 'wb').write(blob)
     print('Step %s -> binary/%s.BIN' % (step, cfg['out']))
+    if step == LATEST:                   # from 0.7.5 on also named by the BIOS version, for burning
+        ver = re.search(r'%ifdef ROUND6B\s+%define BUB_VER "([0-9.]+)"',
+                        open(os.path.join(ROOT, 'asm', 'post.asm')).read()).group(1)
+        vout = os.path.join(ROOT, 'binary', 'FOXII_BUBIOS_' + ver.replace('.', '_'))
+        for suffix, blob in files:
+            open(vout + suffix, 'wb').write(blob)
+        print('BUBios/286 %s -> binary/%s.BIN (the same files)' % (ver, os.path.basename(vout)))
     for name, (start, blob) in sorted(secs.items(), key=lambda kv: kv[1][0]):
         lo, hi = blocks[name]
         print('code %-5s: %d bytes at %04X-%04X (%d bytes of the block %04X-%04X left)'
