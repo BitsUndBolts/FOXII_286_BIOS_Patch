@@ -599,16 +599,17 @@ class Post:
                 s.fdc_res = [0x28 | (cmd[1] & 3) | (0x10 if s.fdc_pcn == 0 else 0)]
             elif c == 0x10:
                 s.fdc_res = [0x80]
-            elif c == 0x0A:                                # READ ID: found only with a diskette in A:
-                if getattr(s, 'floppy', None) is not None and not (cmd[1] & 3):
+            elif c == 0x0A:                                # READ ID: found only with a diskette in the drive
+                if s.fd_image(cmd[1] & 3) is not None:
                     s.fdc_res = [0x00 | (cmd[1] & 7), 0, 0, s.fdc_pcn, (cmd[1] >> 2) & 1, 1, 2]
                 else:
                     s.fdc_res = [0x40 | (cmd[1] & 3), 0x01, 0, s.fdc_pcn, 0, 1, 2]
                 s.raise_irq(6)
-            elif c == 0x06:                                # READ DATA (1.44 MB image in s.floppy)
+            elif c == 0x06:                                # READ DATA (1.44 MB image: s.floppy A:, s.floppy_b B:)
                 C, H, R = cmd[2], cmd[3], cmd[4]
-                img = getattr(s, 'floppy', None)
-                if img is None or (cmd[1] & 3):            # no diskette: no index, no ID
+                img = s.fd_image(cmd[1] & 3)
+                s.fd_log = getattr(s, 'fd_log', []) + [(cmd[1] & 3, C, H, R)]
+                if img is None:                            # no diskette: no index, no ID
                     s.fdc_res = [0x40 | (cmd[1] & 3), 0x01, 0x00, C, H, R, 2]; s.raise_irq(6); return
                 n = (s.dma.get((0x05, 0), 0) | (s.dma.get((0x05, 1), 0) << 8)) + 1   # DMA ch 2 count
                 a = s.dma.get((0x04, 0), 0) | (s.dma.get((0x04, 1), 0) << 8) | (s.page[1] << 16)
@@ -619,6 +620,11 @@ class Post:
                 end = R + (n + 511) // 512
                 s.fdc_res = [0x00 | (cmd[1] & 3) | (H << 2), 0, 0, C, H, end, 2]; s.raise_irq(6)
             return
+
+    def fd_image(s, unit):
+        """the diskette in a drive as connected: unit 0 (A: connector) s.floppy,
+        unit 1 (B: connector) s.floppy_b; None = no diskette"""
+        return getattr(s, 'floppy' if unit == 0 else 'floppy_b' if unit == 1 else '-', None)
 
     def request_reset(s):
         s.reset_pending = True; s.resets = getattr(s, 'resets', 0) + 1; s.mu.emu_stop()

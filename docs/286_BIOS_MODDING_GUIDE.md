@@ -400,3 +400,22 @@ An AMI BIOS of this age carries its ROM Diagnostics as an option-ROM-style modul
 To test it you need an error that prints only the F1 line. Here: Auto-Detect Off and type 47 with more cylinders than the card (4000/16/63 on a 1986/16/63 card) gives AMI's `C: drive error`; the emulator then shows the prompt, F1 boots, DEL enters setup, Enter is ignored, and a DEL typed during POST enters setup with no wait.
 
 **Show the keys that work where they work.** The memory test accepts ESC (AMI), DEL and A/C (0.6.1 and 0.7's port 60h hooks), but the status bar named only ESC. The status bar has 36 columns: `ESC: Skip   DEL: Setup   A/C: Boot`. A key noted in protected mode can only be shown after the next block (the real-mode hook after each 64 KB block), which is soon enough to look immediate.
+
+## 17. Swap Floppy Drives: the cable twist in software (0.7.4)
+
+**A boot order "B: then C:" is not enough.** The BIOS can read the boot sector from drive 01h and jump to it, but a DOS 5 / 6.22 boot sector ignores the DL it gets: every read, and the jump into IO.SYS, uses `MOV DL,[7C24]`, the BPB's drive number (offsets 191h and 142h of the sector). FORMAT writes **00h there for every floppy, also when it formats in B:** (checked on the board: `FORMAT B: /S` under MS-DOS 6.22 left 00h; the hard disk's boot sector has 80h). Other boot sectors do the same with their own byte (an Intel BIOS update disk: `MOV DL,[7C2C]`). So such a disk boots only if B: *is* drive 00h. That is what the later BIOSes' "Swap floppy drives" does, and the user switches it on knowingly, so DOS's letters never change behind their back.
+
+**Swap below INT 13h, above the floppy code.** The drive number is changed once, where INT 13h hands floppy calls to the floppy code, and everything below keeps working with the drive as connected: its CMOS type (AH=08h, AH=15h), its media state byte (40:90 + drive), 40:8F, the motor bits. Setup and the POST screen therefore show the drives as connected; a small marker (`↔ A:`, CP437 1Dh) says which letter DOS gives each.
+
+**Where the floppy entry is.** On an AT BIOS INT 13h starts as the floppy code (here F000:EC59, the IVT template). Only when POST sets up a hard disk (`A857`, run when CMOS 12h is not 0) does INT 13h become the hard-disk code, and the old vector moves to INT 40h, which the hard-disk code calls for every DL < 80h (and for a reset with DL = 80h). Take INT 40h if it still holds F000:EC59, else INT 13h if it does; with neither (an option ROM in between) do nothing. The vector itself is the state: no RAM, POST sets it again at every boot, and a second INT 19h finds it already taken.
+
+**When to install it.** At INT 19h (here in `boot_seq`, which the setup round already hooks): after POST's own floppy checks, which must see the drives as connected, and before the first boot sector is read. It applies whatever drive boots: booting C: with the swap On still gives DOS the swapped letters.
+
+**The handler** (about 30 bytes):
+- DL >= 2: jump to the floppy code unchanged.
+- `XOR DL,1`; AH = 08h: jump on (it returns the number of drives in DL, which must not be flipped back).
+- Otherwise call the floppy code as an interrupt (`STI / PUSHF / PUSH CS / CALL EC59`: it ends with IRET), then `PUSHF / XOR DL,1 / POPF` (XOR would clear CF) and `RETF 2`, so the caller gets the floppy code's CF and AH. The `STI` first makes the IRET leave interrupts on, as the caller expects from INT 13h.
+
+**What it cannot do.** A program that drives the floppy controller itself (some copy tools and copy-protection loaders) still sees the drives as connected. That is the same for every BIOS with this option.
+
+**Testing it.** The POST emulator's floppy controller needs an image per unit (READ ID and READ DATA by the unit bits of the command), and a boot sector that behaves like DOS's: it reads with the drive byte at 7C24 = 00h, reads the other drive too, and calls AH=08h, printing what it gets. Then: Off boots nothing from the B: connector; On boots it as 00h, 00h reads it, 01h reads the A: connector (or fails if it is empty), AH=08h gives the B: connector's type and the real drive count; without a hard disk INT 13h is taken instead of 40h; and the boot path's stack (86 bytes here, budget 160). One trap in Python: `str.splitlines()` splits on 1Ch-1Eh, so a screen row with the marker glyph 1Dh falls apart; split on `'\n'`.

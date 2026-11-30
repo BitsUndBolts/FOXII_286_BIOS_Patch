@@ -137,7 +137,21 @@ def round_073():
     p = Post(rom, cmos=bytes(cm)); p.run(max_ms=12000); shot(p, '073_2_f1_prompt_del')
     p = Post(rom); p.run(max_ms=30000); shot(p, '073_3_post_auto')
 
-ROUNDS = {'5a': round_5a, '5b': round_5b, '6a': round_6a, '6b': round_6b, '073': round_073}
+def round_074():
+    print('0.7.4')
+    from post_emu import fix_cmos
+    import tools_test as TT, setup_test as T          # (tools_test first: setup_test then sees the 6b field table)
+    rom = BIN('FOXII_STEP6B.BIN')
+    def cm(bub, fl=0x04):
+        c = make_cmos(floppies=fl, extra={0x3E: bub, 0x3F: bub ^ 0xA5}); fix_cmos(c); return bytes(c)
+    # setup with two drives: the emulator shows a missing drive as 1.2 MB there (the board: Not Installed)
+    p = T.enter(rom, cmos=cm(0x08, 0x44)); T.our_goto(p, 'swp'); shot(p, '074_1_advanced_swap_on')
+    T.press(p, [T.TAB] * 4); shot(p, '074_2_summary_swapped')
+    T.press(p, [T.TAB]); shot(p, '074_3_standard_swapped')
+    p = Post(rom, cmos=cm(0x08)); p.stop_at_int19 = False; p.floppy_b = TT.fswap_disk('B')
+    p.ides[0].sectors[0] = TT.bootcode(b'C: boot\r\n'); p.run(max_ms=40000); shot(p, '074_4_post_boot_from_b')
+
+ROUNDS = {'5a': round_5a, '5b': round_5b, '6a': round_6a, '6b': round_6b, '073': round_073, '074': round_074}
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

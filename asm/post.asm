@@ -1229,9 +1229,15 @@ draw_floppies:
     mov  cl, 4
     shr  al, cl
     mov  dx, POS(R_FDD, C_VAL)
+%ifdef ROUND6B
+    mov  cl, 0                     ; (0.7.4: the drive, for fd_mark)
+%endif
     call .one
     pop  ax
     mov  dx, POS(R_FDD, C_RVAL)
+%ifdef ROUND6B
+    mov  cl, 1
+%endif
 .one:
     and  ax, 0x0F
     cmp  al, 5
@@ -1240,7 +1246,27 @@ draw_floppies:
 .k: mov  bx, ax
     shl  bx, 1
     mov  si, [cs:bx + fdd_names]
+%ifdef ROUND6B
+    call value_at
+    push ax
+    call bub_cfg                   ; Swap Floppy Drives On: the marker
+    test al, 8
+    pop  ax
+    jnz  fd_mark
+    ret
+
+; fd_mark (0.7.4): after a floppy's value (ES:DI, AH its attribute), CL =
+; 0 for A:, 1 for B:: " <-> B:" / " <-> A:", the letter DOS gives the drive
+; with Swap Floppy Drives On. SI and DI change.
+fd_mark:
+    mov  si, s_fdswa
+    or   cl, cl
+    jz   .p
+    mov  si, s_fdswb
+.p: jmp  pstr
+%else
     jmp  value_at
+%endif
 
 ; ---------------------------------------------------------------------
 ; ports: the BDA (40:00-07 COM1-4, 40:08-0D LPT1-3)
@@ -2221,7 +2247,7 @@ port_names: db "COM1COM2COM3COM4LPT1LPT2LPT3"
 fdd_names:  dw s_none, s_fd360, s_fd12, s_fd720, s_fd144, s_unknown
 
 %ifdef ROUND6B
-%define BUB_VER "0.7.3"
+%define BUB_VER "0.7.4"
 %elifdef ROUND6A
 %define BUB_VER "0.6.1"
 %else
@@ -2272,6 +2298,10 @@ s_fd360:    db "360 KB, 5", 0xAC, '"', 0
 s_fd12:     db "1.2 MB, 5", 0xAC, '"', 0
 s_fd720:    db "720 KB, 3", 0xAB, '"', 0
 s_fd144:    db "1.44 MB, 3", 0xAB, '"', 0
+%ifdef ROUND6B
+s_fdswa:    db " ", 0x1D, " B:", 0         ; 0.7.4: Swap Floppy Drives On
+s_fdswb:    db " ", 0x1D, " A:", 0
+%endif
 s_main:     db "Main", 0
 s_video:    db "Video", 0
 s_plus:     db " + ", 0

@@ -915,6 +915,47 @@ Alex's requests (with a POST screenshot of 0.7.2 and a 256 MB CF card as type 47
 - **Board test (2026-11-21): 0.7.3 works on the board** (Alex: "BIOS is good!"). With the board's faulty I/O controller the disk tools report read/write errors: expected, the controller's fault, not the BIOS's.
 - 0.7.3 is in the BUBios Collection (`Octek_FOX_II`): sources, ROM and chip files, CHANGELOG, README, screenshots regenerated.
 
+## 0.7.4: Swap Floppy Drives (2026-11-30)
+
+**Why:** Alex's floppy cable has only a 5.25" edge connector after the twist, so his 3.5" drive (a real drive, not the Gotek) can only sit on the middle connector: drive B:. Setup has A: Not Installed, B: 1.44 MB, and the BIOS boots only from A:.
+
+### Found out first (on the board, through DOSAI; nothing written but one floppy)
+
+- **A DOS boot sector does not use the BIOS's DL.** The boot sector of C: (MS-DOS 6.22, label `MSDOS5.0`) loads DL from its BPB byte 24h (`8A 16 24 7C` = `MOV DL,[7C24]`) in its read routine (offset 191h, before `INT 13h`) and before `JMP 0070:0000` into IO.SYS (offset 142h). Byte 24h is 80h on C:. DL from the BIOS is used only for the first disk reset.
+- **The floppy in B:** was an Intel BIOS update disk (IFLASH, P16-0023.BI*, DOS.SYS), boot sector `MSDOS3.3` but its own code: it too reads with a byte of its own (`MOV DL,[7C2C]`, 00h). It would not boot from B: even if the BIOS read it from there.
+- **What FORMAT writes in B:** Alex allowed formatting it: `FORMAT B: /S /U` (MS-DOS 6.22, through DOSAI with a response file) left the same boot sector code as C:'s, with **byte 24h = 00h**. So every DOS 5/6.22 floppy needs to be drive 00h, wherever it was made.
+
+### Decided with Alex
+
+- Not an automatic swap when booting from B: (DOS's letters would change without the user knowing), not a "B: then C:" boot order: an explicit **Swap Floppy Drives** Off/On in setup, as the later BIOSes have. The boot orders stay as they are (the BIOS boots A:, which is the B: connector when swapped).
+- Setup's Standard and Summary pages and the POST screen show the drives **as connected**, with a short marker when swapped (CP437 1Dh, `↔ A:` / `↔ B:`, the letter DOS gives the drive).
+- Directly in `main` (no branch), as 0.7.3.
+
+### What 0.7.4 does
+
+- **CMOS 3Eh bit 3** = Swap Floppy Drives (was free; the other settings' setters keep it). Default Off: 0.7.4 with Off behaves as 0.7.3.
+- **`fs_install`** (setup.asm, called first in `boot_seq`, INT 19h): with bit 3 set, the vector that still holds AMI's floppy entry F000:EC59 is pointed at `fs_int`: INT 40h when `A857` set up a hard disk (it moves the old INT 13h there), else INT 13h itself. A second INT 19h changes nothing (the vector no longer holds EC59); POST sets the vectors again at every boot.
+- **`fs_int`**: DL 0 <-> 1 for the floppy code; DL >= 2 passes (the hard-disk code calls INT 40h with DL = 80h for a reset); AH = 08h jumps on with the swapped DL (it returns the number of drives in DL); everything else is called as an interrupt (`STI / PUSHF / PUSH CS / CALL EC59`), DL is flipped back with the flags kept (`PUSHF / XOR / POPF`), and `RETF 2` returns AMI's CF and AH. 30 bytes.
+- **Setup:** Advanced page, row 7: `Swap Floppy Drives  Off / On`, help: `On: the drive on the B: connector is A: (and boots), A:'s is B:. Setup and` / `POST show them as connected, marked ↔ A: / ↔ B: (their DOS letters).` The Standard page's floppy rows (drawn with the field, so a type change redraws the marker) and the Summary's: `1.44 MB, 3½" ↔ A:`, `Not Installed ↔ B:` while the buffer says On (before saving too).
+- **POST screen** row 9: `Floppy A:    None ↔ B:` ... `Floppy B:    1.44 MB, 3½" ↔ A:` (from CMOS).
+- `build.py` asserts the facts the code relies on: INT 13h = EC59 in the IVT template, EC59 = `JMP ADE6`, `A857` copies INT 13h to INT 40h, the floppy code's IRET at AE5F, A16D's `INT 40h`. No new patch site.
+- Free space: the `diag` block ends at 4EC9 (4,390 bytes left below the HT12UMB tag).
+
+### Tests
+
+- **`post_emu.py`:** the floppy controller now has a diskette per unit (`floppy` = A: connector, `floppy_b` = B: connector) for READ ID and READ DATA, and logs the units READ DATA addresses (`fd_log`).
+- **`tools_test.py v074`** (new) with `py/fswap_bs.asm`, a boot sector that reads like DOS (drive byte 7C24 = 00h), reads sector 2 of the other drive too, calls AH=08h and prints it all:
+  1. Off, A: Not Installed, a boot disk on the B: connector: C: boots, INT 40h stays F000:EC59, no marker on the POST screen.
+  2. On, the same: the disk boots as drive 00h; 00h reads the B: connector, 01h the empty A: connector (fails); AH=08h gives type 04 and the drive count POST made; INT 40h = fs_int, INT 13h still the hard-disk code; the controller only read unit 1; boot-path stack **86 bytes** (0.7.3: 82; budget 160); POST row 9 with both markers.
+  3. On with both connectors: B: boots, 01h reads the A: connector; Off: A: boots, as connected.
+  4. On, no hard disk: INT 13h is taken (INT 40h not), B: boots.
+  5. On, C: then A:: C: boots, INT 40h = fs_int all the same.
+  6. On, nothing to boot (AMI's "press any key" path): INT 40h still fs_int.
+  7. Setup: the field (Off), its help, PgDn On; the markers on the Summary and Standard pages before saving, again after a type change; saved: 3Eh = 08h with its check byte, 10h unchanged; Off again with other bits set: only bit 3 cleared.
+- `setup_test.py` knows the new field (index, page 2 row 7, the Advanced page's labels) and the version 0.7.4. Both test files split screen rows on `'\n'`: Python's `splitlines()` also splits on 1Dh (the marker).
+
+**Result:** `binary/FOXII_STEP6B.BIN` 0.7.4, MD5 `a916b5990a5b4062cf276e3218bea0f4` (EVEN `7bdd0ac93734ff2ad6a5ac2a5ce3129f`, ODD `74b4e3c98e3e7d530fe66d47cb607c39`, EVEN_32K `1b40041951b11a5f15c5b216c345c964`, ODD_32K `881e51a3bf286e7925b0de86a5dcac8f`). On this ROM: `tools_test.py` **115 checks, all pass** (`v074` 12, `v074s` 8, the other parts as on 0.7.3 with the version now 0.7.4); `setup_test.py` all parts pass (171 checks); `regress.py`, `boot_test.py`, `int6_test.py`, `autodet_test.py`, `bootskip_test.py`, `rom_checks.py`, `analyze_bios.py` pass. `py/build.py 1`-`6a` still give their MD5s. Screenshots: `py/shots.py 074` (`shots/074_*.png`; the setup shots with two 1.44 MB drives: the emulator shows a missing drive as 1.2 MB on the setup pages, the board as Not Installed, see the 0.6 board test). **Status: emulator tests pass, to burn.** Board test: README, "Testing 0.7.4 on the board".
+
 ## Round 6b: questions for Alex (not started)
 
 Round 6b waits for these answers (`docs/PLAN_STAGES_2_3.md`, "The tools"). **Space:** after round 6a, **17,651 bytes** are free in F000:000B-6FFD, and perhaps about 1.3 KB more at 7000-755F (AMI's System Configuration box: F000:0008 no longer jumps there since 5b; whether other code calls into it is not checked yet). The seven candidates together are about 6.5 KB plus about 0.5 KB for running them from the setup's Tools page, so **all of them fit**, with about 10 KB to spare. Each tool would be an entry on the Tools page (next to "Auto-detect hard disk C:/D: now"), run there and return to the page with ESC.

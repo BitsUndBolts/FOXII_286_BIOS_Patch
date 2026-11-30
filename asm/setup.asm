@@ -18,7 +18,7 @@
 ;
 ;  New settings: CMOS 3Eh, check byte 3Fh = 3Eh XOR A5h (else defaults):
 ;    bits 1-0 boot order (0 A: C:, 1 C: A:, 2 C: only), bit 2 auto-detect
-;    off, bits 6-4 colour scheme.
+;    off, bit 3 swap floppy drives (0.7.4), bits 6-4 colour scheme.
 ; =====================================================================
 
 A_CMOSWR   equ 0xEEAE     ; AL = index, AH = value
@@ -28,6 +28,8 @@ A_UNHOOK   equ 0xD0CF     ; AMI's setup hooks of INT 10h/1Ah/1Ch off (its calend
 A_READ1    equ 0x9005     ; INT 19h: read sector 1 of DL, head DH, 4 tries (CX = 0: failed)
 A_BOOTGO   equ 0x8FEE     ; INT 19h: jump to 0:7C00
 A_INT19    equ 0x8F80     ; INT 19h from the start
+A_FLOPPY   equ 0xEC59     ; AMI's floppy entry (INT 13h in the IVT template; A857
+                          ; moves it to INT 40h when it sets up the hard disks)
 A_CRLF     equ 0x8D83
 A_PUTS     equ 0x8D75     ; CS:SI teletype
 CM_BUB     equ 0x3E
@@ -183,6 +185,7 @@ same47:
 ; ---------------------------------------------------------------------
 boot_seq:
 %ifdef ROUND6B
+    call fs_install                ; 0.7.4: Swap Floppy Drives On -> fs_int
     call bk_order                  ; the order, or the boot key's drive
 %else
     call bub_cfg
@@ -270,6 +273,64 @@ bk_order:
 .c: mov  al, 1
     or   al, al                    ; (ZF = 0)
     ret
+%endif
+
+%ifdef ROUND6B
+; ---------------------------------------------------------------------
+; 0.7.4: Swap Floppy Drives (CMOS 3Eh bit 3), the cable twist in software.
+; fs_install -- boot_seq (INT 19h): with the swap On, AMI's floppy entry
+; is pointed at fs_int: INT 40h where the fixed-disk setup (A857) moved it,
+; else INT 13h itself (no hard disk set up). Only a vector that still holds
+; F000:EC59 is taken, so INT 19h again (AMI's "press any key", Step 4's
+; skip) changes nothing; POST sets the vectors anew at every boot. All
+; registers kept.
+; ---------------------------------------------------------------------
+fs_install:
+    push ax
+    call bub_cfg
+    test al, 8
+    jz   .r
+    push bx
+    push ds
+    xor  ax, ax
+    mov  ds, ax
+    mov  bx, 0x40 * 4
+    call .take
+    je   .d
+    mov  bx, 0x13 * 4
+    call .take
+.d: pop  ds
+    pop  bx
+.r: pop  ax
+    ret
+.take:                             ; ZF = 1: [BX] was F000:EC59, now F000:fs_int
+    cmp  word [bx + 2], 0xF000
+    jne  .t
+    cmp  word [bx], A_FLOPPY
+    jne  .t
+    mov  word [bx], fs_int
+.t: ret
+
+; fs_int -- the floppy entry with the swap On: drive 0 <-> 1, then AMI's
+; floppy code, which works with the drive as connected (its CMOS type,
+; media state 40:90/91, 40:8F). DL comes back as given, except from AH=08h
+; (it returns the number of drives in DL). Other drive numbers pass as
+; they are (the hard disk code calls INT 40h with DL = 80h for a reset).
+fs_int:
+    cmp  dl, 2
+    jae  .go
+    xor  dl, 1
+    cmp  ah, 8
+    je   .go
+    sti
+    pushf                          ; as an INT: AMI's code returns with IRET
+    push cs
+    call A_FLOPPY
+    pushf
+    xor  dl, 1                     ; the caller's drive number again
+    popf
+    retf 2                         ; with AMI's flags (CF, error in AH)
+.go:jmp  A_FLOPPY
 %endif
 
 s_conly:    db "  No boot sector on C: (boot order: C: only, see Setup)", 0
@@ -1342,6 +1403,20 @@ adt_set:
     shl  dl, 2
     or   al, dl
     jmp  bub_set
+%ifdef ROUND6B
+swp_get:                           ; 0.7.4: Swap Floppy Drives, 0 Off / 1 On
+    call bub_get
+    shr  al, 3
+    and  al, 1
+    ret
+swp_set:
+    mov  dl, al
+    call bub_get
+    and  al, 0xF7
+    shl  dl, 3
+    or   al, dl
+    jmp  bub_set
+%endif
 sch_get:
     call bub_get
     shr  al, 4
@@ -1557,9 +1632,24 @@ s_draw_field:
     inc  bx
     shl  ax, 1
     add  bx, ax
+%ifdef ROUND6B
+    mov  dx, [cs:si + 8]           ; the get routine: a floppy drive?
+%endif
     mov  si, [cs:bx]
     pop  bx
+%ifdef ROUND6B
+    mov  ah, bh
+    call pstr
+    mov  cl, 0                     ; 0.7.4: the swap marker after a floppy
+    cmp  dx, fda_get
+    je   sx_fdmark
+    inc  cx
+    cmp  dx, fdb_get
+    je   sx_fdmark
+    ret
+%else
     jmp  .str_bh
+%endif
 .hdt:
     or   ax, ax
     jnz  .h1
@@ -1868,10 +1958,18 @@ s_summary:
     call fda_get
     mov  si, l_floppy
     call x_choice
+%ifdef ROUND6B
+    mov  cl, 0
+    call sx_fdmark
+%endif
     mov  dx, POS(5, 60)
     call fdb_get
     mov  si, l_floppy
     call x_choice
+%ifdef ROUND6B
+    mov  cl, 1
+    call sx_fdmark
+%endif
     mov  bl, 0
     mov  dh, 7
     call sum_disk
@@ -1905,6 +2003,19 @@ x_kb0:                             ; AX KB at DI (value colour in AH)
     mov  si, s_kb
     mov  ah, bh
     jmp  pstr
+
+%ifdef ROUND6B
+; sx_fdmark: after a floppy's value (ES:DI, AH its attribute), CL = 0 A:,
+; 1 B:: the swap marker if Swap Floppy Drives is On in the buffer
+sx_fdmark:
+    push ax
+    call swp_get
+    or   al, al
+    pop  ax
+    jz   .r
+    jmp  fd_mark
+.r: ret
+%endif
 
 ; x_choice: AX = index in the list SI, at DX, value colour
 x_choice:
@@ -2050,6 +2161,9 @@ fields:
     FLD 2,  4, C_SLBL, C_SVAL+4, T_CHOICE, 20, f_boot, boot_get, boot_set, l_boot, h_boot
     FLD 2,  5, C_SLBL, C_SVAL+4, T_CHOICE, 20, f_adt,  adt_get, adt_set, l_onoff, h_adt
     FLD 2,  6, C_SLBL, C_SVAL+4, T_CHOICE, 20, f_sch,  sch_get, sch_set, l_scheme, h_sch
+%ifdef ROUND6B
+    FLD 2,  7, C_SLBL, C_SVAL+4, T_CHOICE, 20, f_swp,  swp_get, swp_set, l_offon, h_swp
+%endif
     FLD 3,  4, C_SLBL, C_SVAL, T_CHOICE, 20, f_shd,   shd_get, shd_set, l_shadow, h_shd
     FLD 3,  5, C_SLBL, C_SVAL, T_CHOICE, 36, f_scr,   scr_get, scr_set, l_scratch, h_scr
     FLD 3,  6, C_SLBL, C_SVAL, T_EMS,    20, f_ems,   ems_get, ems_set, 0, h_ems
@@ -2103,6 +2217,9 @@ f_kbd:      db "Keyboard", 0
 f_boot:     db "Boot sequence", 0
 f_adt:      db "Auto-Detect Disks at Boot", 0
 f_sch:      db "Colour scheme", 0
+%ifdef ROUND6B
+f_swp:      db "Swap Floppy Drives", 0
+%endif
 f_shd:      db "BIOS shadow option", 0
 f_scr:      db "Scratch RAM option", 0
 f_ems:      db "EMS size option", 0
@@ -2130,6 +2247,10 @@ l_boot:     db 3
             dw s_b_ac, s_b_ca, s_b_c
 l_onoff:    db 2
             dw s_on, s_off
+%ifdef ROUND6B
+l_offon:    db 2
+            dw s_off, s_on
+%endif
 l_scheme:   db 6
             dw s_c_teal, s_c_amber, s_c_green, s_c_blue, s_c_grey, s_c_ami
 
@@ -2234,6 +2355,10 @@ h_adt:      db "On: a drive set to Not Installed that answers at boot is set up 
             db "type 47 with its own geometry. Drives you entered never change.", 0
 %endif
 h_sch:      db "Colours of the setup and the POST screen (also F2/F3).", 0
+%ifdef ROUND6B
+h_swp:      db "On: the drive on the B: connector is A: (and boots), A:'s is B:. Setup and", 10
+            db "POST show them as connected, marked ", 0x1D, " A: / ", 0x1D, " B: (their DOS letters).", 0
+%endif
 h_shd:      db "Copies the main and/or video BIOS into RAM (faster).", 0
 h_scr:      db "Where the BIOS keeps 256 bytes (type-47 tables): 1 = BIOS stack area", 10
             db "at 0030:0000, 2 = the top 1 KB of base memory (base memory - 1 KB).", 0

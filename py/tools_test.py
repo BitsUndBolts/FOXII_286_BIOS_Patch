@@ -23,6 +23,13 @@ Parts:
            without saving: POST must still reach INT 19h (setup's stack
            wraps to 0:FFxx-102FF; the tools must leave it alone)
   bootkey  A / C during POST: the memory test, the DEL window, after 7Fh
+  v074     0.7.4: Swap Floppy Drives: Off as before; On, a DOS-style boot
+           sector (drive byte 00h at 7C24) boots from the B: connector and
+           reads both drives with swapped numbers (AH=08h's DL, an error from
+           the empty drive); A:+B:; no hard disk (INT 13h taken instead of
+           40h); C: then A:; the boot-path stack; the POST screen's markers
+  v074s    0.7.4 in setup: the Advanced field, the markers on the Standard and
+           Summary pages, saved in 3Eh bit 3
   v073     0.7.3: the memory test's key line (and A/C, DEL shown at once),
            "Auto" with Auto-Detect On, a wrong type 47 rewritten; with it Off,
            AMI's "C: drive error": F1 boots, DEL enters setup, a DEL from
@@ -32,6 +39,9 @@ import hashlib, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from post_emu import Post, make_cmos, fix_cmos
+os.environ.setdefault('FOXII_ROM', os.path.join(os.path.dirname(HERE), 'binary', 'FOXII_STEP6B.BIN'))
+from unicorn import UC_HOOK_CODE
+from unicorn.x86_const import UC_X86_REG_SP, UC_X86_REG_SS
 import setup_test as T
 
 ROOT = os.path.dirname(HERE)
@@ -46,8 +56,9 @@ def check(ok, what):
     print('  %s  %s' % ('ok  ' if ok else 'FAIL', what))
     if not ok: fails.append(what)
     return ok
-def rows(p): return [l.rstrip() for l in p.text().splitlines()] + [''] * 25
+def rows(p): return [l.rstrip() for l in p.text().split('\n')] + [''] * 25   # (not splitlines: 1Dh)
 def norm(s): return ' '.join(s.split())
+def norm_sp(s): return ' '.join(w for w in s.split(' ') if w)   # keeps 1Ch-1Fh (split() eats them)
 
 # ---------------------------------------------------------------- disks
 def chs(lba, H, S):
@@ -152,7 +163,7 @@ def screen_case(img, ref):
     ra, rb = rows(a), rows(b)
     diff = [i for i in range(25) if ra[i] != rb[i]]
     check(diff == [0, 5, 8, 11], 'rows that differ: %s (title, BIOS, memory line, C:\'s "Auto" (0.7.3))' % diff)
-    check(rb[0].startswith(' BUBios/286 0.7.3 ') and rb[5].strip().endswith('BUBios/286 0.7.3'), 'version 0.7.3')
+    check(rb[0].startswith(' BUBios/286 0.7.4 ') and rb[5].strip().endswith('BUBios/286 0.7.4'), 'version 0.7.4')
     check(a.stop == b.stop == 'int19', 'both reach INT 19h')
     check(bytes(b.mu.mem_read(0x4F0, 16)) == bytes(16), '40:F0-FF cleared at INT 19h (no boot key)')
 
@@ -371,8 +382,119 @@ def v073_case(img, ref):
     p = Post(img, cmos=bytes(128)); p.run(max_ms=15000); p.type_key(DEL); p.run(max_ms=4000)
     check(where(p) == 'setup', 'cleared CMOS, DEL: setup')
 
+# py/fswap_bs.asm: a DOS 5/6-style boot sector (drive byte at 7C24 = 00h, used for every read)
+FSWAP_BS = bytes.fromhex(
+    'eb3c900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    '000000000000000000000000000000fa31c08ed88ec08ed0bc007cfb88160005bea07de87100bef47ce86b00a00005'
+    'e873008a16247ce82c008a16247c80f201e82200befe7ce84e00b4088a16247ccd135288d8e84e0058e84a00be04'
+    '7de83600faf4ebfebef97ce82c0088d0e83500c606000600b80102b9020030f6bb0006cd139c88e0e81d009db02d72'
+    '05be0006eb05b40ecd10c3ac08c07408b40e31dbcd10ebf3c350c0e804e80a0058240fe80400b020eb0804303c3976'
+    '020407b40e31dbcd10c320444c3d002072642000203038682000656e64')
+
+def fswap_disk(tag):
+    """a 1.44 MB image: the boot sector named "Disk <tag>", sector 2 = "SEC2-<tag>" """
+    b = bytearray(1474560); b[:len(FSWAP_BS)] = FSWAP_BS
+    name = b'Disk ' + tag.encode(); b[0x1A0:0x1A0 + len(name) + 1] = name + b'\0'; b[510:512] = b'\x55\xaa'
+    s2 = b'SEC2-' + tag.encode(); b[512:512 + len(s2) + 1] = s2 + b'\0'
+    return bytes(b)
+
+def v074_case(img, ref):
+    print('0.7.4: Swap Floppy Drives')
+    SW = 0x08
+    def cmos(floppies, bub=0, drive=(1986, 16, 63)):
+        c = make_cmos(drive=drive, floppies=floppies, extra={0x3E: bub, 0x3F: bub ^ 0xA5}); fix_cmos(c)
+        return bytes(c)
+    L = {}
+    for line in open(os.path.join(ROOT, 'asm', 'step6b.map')):
+        f = line.split()
+        if len(f) == 3 and f[2] in ('fs_int', 'boot_seq'): L[f[2]] = int(f[0], 16)
+    def boot(cm, a=None, b=None, cdisk=True):
+        p = Post(img, cmos=cm); p.stop_at_int19 = False
+        p.floppy, p.floppy_b = a, b
+        if cdisk: p.ides[0].sectors[0] = bootcode(b'C: boot\r\n')
+        st = {}
+        def paint(uc, ad, sz, ud):           # INT 19h: paint the free POST stack (0300h up to SP)
+            sp = uc.reg_read(UC_X86_REG_SP); ss = uc.reg_read(UC_X86_REG_SS)
+            if ss == 0x30 and 'sp' not in st:
+                st['sp'] = sp; uc.mem_write(0x300, b'\xa5' * sp)
+        p.mu.hook_add(UC_HOOK_CODE, paint, begin=0xF8F80, end=0xF8F80)
+        p.run(max_ms=40000)
+        r = rows(p)
+        t = next((norm(x) for x in r if 'Disk ' in x and ' DL=' in x), None) or \
+            ('C: boot' if any('C: boot' in x for x in r) else '?')
+        low = bytes(p.mu.mem_read(0x300, 0x100))
+        depth = 0x100 - next((i for i in range(0x100) if low[i] != 0xA5), 0x100) if 'sp' in st else None
+        v = lambda n: struct.unpack('<HH', bytes(p.mu.mem_read(n * 4, 4)))
+        eq = p.mu.mem_read(0x410, 1)[0]
+        p.nfd = ((eq >> 6) + 1) if eq & 1 else 0            # the drives POST counted (40:10)
+        return p, t, v(0x40), v(0x13), sorted(set(u for u, *_ in getattr(p, 'fd_log', []))), depth, r
+    EC59, FS = (0xEC59, 0xF000), (L['fs_int'], 0xF000)
+    MK = '\x1d'
+    # 1. Off: as 0.7.3
+    p, t, v40, v13, units, depth, r = boot(cmos(0x04), b=fswap_disk('B'))
+    check(t == 'C: boot' and v40 == EC59, 'Off, A: Not Installed, a boot disk on B:: C: boots, INT 40h = F000:EC59 (%s)' % t)
+    check(MK not in r[9] and norm_sp(r[9]) == 'Floppy A: None Floppy B: 1.44 MB, 3½"', 'Off, POST row 9: %s' % norm_sp(r[9]))
+    # 2. On, the board's case: only the B: connector
+    p, t, v40, v13, units, depth, r = boot(cmos(0x04, SW), b=fswap_disk('B'))
+    # (the emulated controller answers an empty drive with "no address mark", 02h; a real one times out, 80h)
+    check(t == 'Disk B DL=00 rd 00 00 SEC2-B rd 01 02 - 08h 04 %02X end' % p.nfd,
+          'On: the B: connector\'s disk boots as drive 00h; 00h reads it, 01h (the empty A: connector) fails; '
+          'AH=08h: type 04 (1.44 MB), DL = %d drives as POST counted: "%s"' % (p.nfd, t))
+    check(v40 == FS and v13 == (0xA15F, 0xF000), 'INT 40h = F000:%04X (fs_int), INT 13h still the hard disk code' % v40[0])
+    check(units == [1], 'the controller read only the B: connector (units %s)' % units)
+    check(depth is not None and depth <= 160 - 64, 'boot-path stack %s bytes (0.7.3: 82; budget 160)' % depth)
+    check(norm_sp(r[9]) == 'Floppy A: None %s B: Floppy B: 1.44 MB, 3½" %s A:' % (MK, MK), 'On, POST row 9: %r' % norm_sp(r[9]))
+    # 3. On, both connectors
+    p, t, v40, v13, units, depth, r = boot(cmos(0x44, SW), a=fswap_disk('A'), b=fswap_disk('B'))
+    check(t == 'Disk B DL=00 rd 00 00 SEC2-B rd 01 00 SEC2-A 08h 04 02 end', 'On, A:+B:: B: boots, 01h reads the A: connector: "%s"' % t)
+    p, t, v40, v13, units, depth, r = boot(cmos(0x44), a=fswap_disk('A'), b=fswap_disk('B'))
+    check(t == 'Disk A DL=00 rd 00 00 SEC2-A rd 01 00 SEC2-B 08h 04 02 end' and v40 == EC59, 'Off, A:+B:: as connected: "%s"' % t)
+    # 4. On, no hard disk (and Auto-Detect Off, which would set up the emulated drive): A857 never
+    #    ran, INT 13h is AMI's floppy entry itself
+    p, t, v40, v13, units, depth, r = boot(cmos(0x04, SW | 4, drive=None), b=fswap_disk('B'), cdisk=False)
+    check(t.startswith('Disk B DL=00 rd 00 00 SEC2-B') and v13 == FS and v40 != FS,
+          'On, no hard disk: INT 13h = fs_int (%04X:%04X), B: boots: "%s"' % (v13[1], v13[0], t))
+    # 5. On, C: then A:: C: boots, the swap is in place for DOS all the same
+    p, t, v40, v13, units, depth, r = boot(cmos(0x04, SW | 1), b=fswap_disk('B'))
+    check(t == 'C: boot' and v40 == FS, 'On, C: then A:: C: boots, INT 40h = fs_int (%s)' % t)
+    # 6. INT 19h again (AMI's "press any key" path re-enters 8F80): fs_int is not taken twice
+    p, t, v40, v13, units, depth, r = boot(cmos(0x04, SW), cdisk=False)
+    check(v40 == FS, 'On, nothing boots: INT 19h again, INT 40h still F000:%04X' % v40[0])
+
+def v074s_case(img, ref):
+    print('0.7.4: Swap Floppy Drives in setup')
+    MK = '\x1d'
+    def cmos(floppies, bub=0):
+        c = make_cmos(floppies=floppies, extra={0x3E: bub, 0x3F: bub ^ 0xA5}); fix_cmos(c)
+        return bytes(c)
+    # (two drives: the emulator shows a missing drive's type as 1.2 MB on the setup pages, the board
+    # shows Not Installed - DEVELOPMENT_LOG, 0.6 board test, finding 1)
+    p = T.enter(img, cmos=cmos(0x44))
+    T.our_goto(p, 'swp')
+    check(T.our_value(p, 'swp') == 'Off', 'Advanced: Swap Floppy Drives Off')
+    h = norm(T.row(p, 22) + ' ' + T.row(p, 23))
+    check(h.startswith("On: the drive on the B: connector is A: (and boots)"), 'help: %s' % h[:60])
+    T.press(p, [T.PGDN]); check(T.our_value(p, 'swp') == 'On', 'PgDn: On')
+    T.press(p, [TAB] * 4); r = rows(p)
+    check(norm_sp(r[4]).endswith('Floppy A: 1.44 MB, 3½" %s B:' % MK) and norm_sp(r[5]).endswith('Floppy B: 1.44 MB, 3½" %s A:' % MK),
+          'Summary: %r / %r' % (norm_sp(r[4])[-26:], norm_sp(r[5])[-26:]))
+    T.press(p, [TAB]); r = rows(p)
+    check(norm_sp(r[7]) == 'Floppy drive A: 1.44 MB, 3½" %s B:' % MK and norm_sp(r[8]) == 'Floppy drive B: 1.44 MB, 3½" %s A:' % MK,
+          'Standard: %r / %r' % (norm_sp(r[7]), norm_sp(r[8])))
+    T.our_set(p, 'fda', '1.2 MB, 5¼"'); r = rows(p)
+    check(norm_sp(r[7]) == 'Floppy drive A: 1.2 MB, 5¼" %s B:' % MK, 'A: changed: the marker drawn again: %r' % norm_sp(r[7]))
+    T.our_set(p, 'fda', '1.44 MB, 3½"')
+    saved = T.our_save(p)
+    check(saved is not None and saved[0x3E] == 0x08 and saved[0x3F] == 0x08 ^ 0xA5 and saved[0x10] == 0x44,
+          'saved: CMOS 3Eh = %s, 3Fh check, 10h = %s' % (saved and '%02X' % saved[0x3E], saved and '%02X' % saved[0x10]))
+    p = T.enter(img, cmos=cmos(0x44, 0x08 | 0x24))         # On with the other settings: only bit 3 changes
+    T.our_set(p, 'swp', 'Off')
+    saved = T.our_save(p)
+    check(saved is not None and saved[0x3E] == 0x24 and saved[0x3F] == 0x24 ^ 0xA5, 'Off again: 3Eh = %s' % (saved and '%02X' % saved[0x3E]))
+
 PARTS = {'umb': umb_case, 'bar': bar_case, 'screen': screen_case, 'info': info_case, 'part': part_case,
-         'speed': speed_case, 'mem': mem_case, 'stack': stack_case, 'bootkey': bootkey_case, 'v073': v073_case}
+         'speed': speed_case, 'mem': mem_case, 'stack': stack_case, 'bootkey': bootkey_case, 'v073': v073_case,
+         'v074': v074_case, 'v074s': v074s_case}
 
 if __name__ == '__main__':
     img, ref = open(ROM, 'rb').read(), open(REF, 'rb').read()

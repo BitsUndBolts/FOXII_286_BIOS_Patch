@@ -49,7 +49,7 @@ ROM  = os.environ.get('FOXII_ROM') or os.path.join(ROOT, 'binary', 'FOXII_STEP6A
 REF  = os.path.join(ROOT, 'binary', 'FOXII_STEP5B.BIN')
 IS6B = '6B' in os.path.basename(ROM).upper()
 MAP  = os.path.join(ROOT, 'asm', 'step6b.map' if IS6B else 'step6a.map')
-VER  = '0.7.3' if IS6B else '0.6.1'      # the version the screens show
+VER  = '0.7.4' if IS6B else '0.6.1'      # the version the screens show
 
 TAB, UP, DOWN, PGUP, PGDN = 0x0F, 0x48, 0x50, 0x49, 0x51
 ENTER, ESC, BKSP, F2, F3, F10, KEY_Y, KEY_N, DEL = 0x1C, 0x01, 0x0E, 0x3C, 0x3D, 0x44, 0x15, 0x31, 0x53
@@ -70,7 +70,7 @@ def labels():
     return out
 
 def norm(s): return ' '.join(s.split())
-def rows(p): return p.text().splitlines() + [''] * 25
+def rows(p): return p.text().split('\n') + [''] * 25   # (not splitlines: 1Dh is a glyph here)
 def row(p, r): return rows(p)[r].rstrip()
 
 # ---------------------------------------------------------------- driving
@@ -130,7 +130,7 @@ for i, (n, pg, r, c) in enumerate([
         ('hdd', 1, 13, 28),
         ('d_cyl', 1, 14, 10), ('d_hd', 1, 14, 22), ('d_wp', 1, 14, 33), ('d_lz', 1, 14, 46), ('d_sec', 1, 14, 58),
         ('dsp', 1, 16, 28), ('kbd', 1, 17, 28),
-        ('boot', 2, 4, 32), ('adt', 2, 5, 32), ('sch', 2, 6, 32),
+        ('boot', 2, 4, 32), ('adt', 2, 5, 32), ('sch', 2, 6, 32)] + ([('swp', 2, 7, 32)] if IS6B else []) + [
         ('shd', 3, 4, 28), ('scr', 3, 5, 28), ('ems', 3, 6, 28), ('zws', 3, 7, 28), ('rel', 3, 8, 28),
         ] + ([('infoc', 4, 4, 3), ('infod', 4, 5, 3), ('partc', 4, 7, 3), ('partd', 4, 8, 3),
               ('speedc', 4, 10, 3), ('speedd', 4, 11, 3), ('mem', 4, 13, 3), ('umb', 4, 15, 3)] if IS6B else
@@ -398,7 +398,7 @@ def pages_case(img, ref):
         check(norm(t[r]) == w, 'Summary row %2d: %s' % (r, norm(t[r])))
     pages = {1: ['Date (mm/dd/yyyy)', 'Time (hh:mm:ss)', 'Floppy drive A:', 'Floppy drive B:', 'Hard disk C: type',
                  'Hard disk D: type', 'Primary display', 'Keyboard'],
-             2: ['Boot sequence', 'Auto-Detect Disks at Boot', 'Colour scheme'],
+             2: ['Boot sequence', 'Auto-Detect Disks at Boot', 'Colour scheme'] + (['Swap Floppy Drives'] if IS6B else []),
              3: ['BIOS shadow option', 'Scratch RAM option', 'EMS size option', '0 Wait State option', 'Memory relocation'],
              4: ['Hard disk C: info / auto-detect', 'Hard disk D: info / auto-detect', 'Partition check C:',
                  'Partition check D:', 'Disk speed C:', 'Disk speed D:', 'Memory test',

@@ -50,6 +50,12 @@ and emulators are the reference for the method.
   AMI ROM Diagnostics), 5b (POST screen), 6a (setup), 6b (tools), each on
   its own branch built on the previous one. `main` holds only
   board-confirmed ROMs; a round is merged after Alex confirms it.
+- **0.7.4** (emulator tests pass, to burn) is in `main` on top of 0.7.3 (Alex: directly on main): Swap
+  Floppy Drives, CMOS 3Eh bit 3. `fs_install` (first in `boot_seq`, INT 19h) points the vector that
+  still holds AMI's floppy entry F000:EC59 (INT 40h after A857, else INT 13h) at `fs_int` (DL 0<->1;
+  AH=08h's DL not flipped back). Setup and POST show the drives as connected, marker 1Dh `↔ A:`.
+  DOS 5/6.22 boot sectors read with BPB byte 24h (00h on every floppy, FORMAT B: too), never DL.
+  Tests: `tools_test.py v074` (post_emu has `floppy_b`). Screen rows: split on '\n', not splitlines().
 - **0.7.3** (works on the board, 2026-11-21) is in `main` on top of 0.7.2 (Alex: "just one change", no branch): with Auto-Detect On
   every drive that answers gets its own geometry (`autodet_all` / `same47` in setup.asm; Step 3's
   autodet.asm untouched), "Auto" whenever On, the memory test's key line, and DEL at AMI's F1 prompt
