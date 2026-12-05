@@ -428,3 +428,13 @@ To test it you need an error that prints only the F1 line. Here: Auto-Detect Off
 - Run at least one emulator case with the uncommon hardware switched on (`fpu=True`, a large memory size) and check the row ends where you think and that the row under it is empty. Check the test on the old ROM too: it must fail there the way the board did.
 - Moving a label is an immediate operand (`MOV DX, POS(row, col)`): same size, no code moves, so the change is a handful of bytes plus the checksum word.
 - **A fix made on a side branch** while main moved on: apply its few source lines on top of main by hand instead of merging the branch (listings, maps and binaries would all conflict), give the result the next version number, and rebuild. Here the ROM then differs from the one before in exactly the bytes the fix and the version touch (7), which is a quick check that nothing else came along.
+
+## 19. When the old setup code "corrects" the user's settings (0.7.7)
+
+**Keeping the old setup's preparation has a price.** Round 6a lets AMI's page code fill the CMOS buffer and takes over only at the editing loop. That code does more than copy CMOS: it overrides the floppy types with what POST's drive check found. The check only counts tracks (step to cylinder 48, then back until track 0), so every 80-track drive (1.2 MB, 720 KB, 1.44 MB, a Gotek) looks the same. POST maps that to the 3.5" types only when CMOS already says 720 KB or 1.44 MB; anything else becomes **1.2 MB** in setup. A drive that is connected but set to Not Installed comes back as 1.2 MB, and a save writes it.
+
+- **Read everything the inherited code writes into the buffer**, not only the CMOS read loop: look for writes to `[BP+n]` between the buffer read and your takeover point, and for the BDA bytes they come from (here 40:90/91).
+- **Why it looks random:** the override depends on hardware state (does the drive answer the step test?) and on whether POST ran the check at all (not when every floppy is Not Installed). Make a table of CMOS value x drive present x check run before trying to reproduce it on the board.
+- **An emulator result that "only the emulator" shows is still a lead.** The emulator's floppy controller answers on every unit, so it showed 1.2 MB for B: from the start; it was put down to the emulator. On the board it only happened when a drive was actually connected.
+- **The fix:** after the inherited code, reload the field from CMOS (only when CMOS is valid, as the old code does) and recompute what depends on it (here 14h bits 7-6) with the same setter the field uses. A few bytes; POST and the boot are untouched.
+- **Test on the old ROM too:** the case must fail there the way the board did.

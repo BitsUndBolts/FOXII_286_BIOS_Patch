@@ -710,7 +710,7 @@ Also on the 6a ROM: `regress.py`, `boot_test.py`, `int6_test.py`, `autodet_test.
 
 Alex burned `FOXII_STEP6A` (0.6, with 5a and 5b inside). **The BIOS works well: no major bugs; with `C: then A:` the board boots from C:.** Findings:
 
-1. **Floppy B:** the board shows `None` on the POST screen and `Not Installed` on both setup pages, which is right (no drive B). The emulator's `1.2 MB` came from the emulator's BDA, not from the ROM: nothing to change.
+1. **Floppy B:** the board shows `None` on the POST screen and `Not Installed` on both setup pages, which is right (no drive B). The emulator's `1.2 MB` came from the emulator's BDA, not from the ROM: nothing to change. *(Wrong, found in 0.7.7: AMI's setup takes the floppy types from POST's drive check; the emulator's drive answers on B: too. See 0.7.7.)*
 2. **AMI's page flashes** for a split second after DEL, before the Summary page (decision 1 above said it would; on the board it is visible, with artifacts).
 3. **No empty row** between the POST screen's status bar and `Starting MS-DOS...`.
 4. **Auto-Detect On, C: Not Installed:** during the memory test the POST screen said `Not set up (Auto-Detect Disks at Boot is Off)` although the switch was On. The logic was right (the drive was set up and booted), the text was wrong: the disk rows are drawn at checkpoint 22h, Step 3's auto-detect runs at 75h, and until then CMOS 12h is 0 whatever the switch says. With the switch Off the same text is right (and the model is shown, decision 5).
@@ -978,6 +978,27 @@ The fix was made on 2026-11-24 on branch `v074-fpu-line` (commit `3cd3afe`, its 
 **Tests:** the branch's `tools_test.py v074` is here **`tools_test.py fpu`** (the name `v074` is the swap's): the Standard page with `fpu=True` at 2048 and 14336 KB extended: row 19 reads `Base memory 640 KB Extended memory n KB Coprocessor 287 present`, ends by column 77, row 20 empty, `Extended` at column 28, a gap before `Coprocessor`; without a 287, `Coprocessor None`. On the branch this case failed on the 0.7.3 ROM as on the board. The `screen` part takes the version from `setup_test.VER`, as on the branch.
 
 **Result:** `binary/FOXII_BUBIOS_0_7_6.BIN` = `FOXII_STEP6B.BIN` 0.7.6, MD5 `29f4d1094e05f2a5d6a6671ee47c5162` (EVEN `e2e43de1452b598da8560cd8385839d2`, ODD `7b5ae7bb7a611177b702447bb487ad04`, EVEN_32K `a82ee5d7da86b119a228dbf7db694d92`, ODD_32K `63a9b388002241f484c5e3b4101061ce`). On this ROM: `tools_test.py` all parts, **127 checks, all pass** (`v074` 12, `v074s` 9, `fpu` 11, `screen` 4, the others 91); `setup_test.py` all parts pass (171 checks); `regress.py`, `boot_test.py`, `int6_test.py`, `autodet_test.py`, `bootskip_test.py`, `rom_checks.py`, `analyze_bios.py` pass. `py/build.py 1`-`6a` still give their MD5s. Board test: README, "Testing 0.7.6 on the board" (step 7 is the 287 line).
+
+## 0.7.7: setup shows the floppy types from CMOS (2026-12-06)
+
+**Alex's report:** sometimes setup showed a floppy as **1.2 MB** although he never set that; it seemed to come after he had set a drive to `Not Installed`, and leaving setup and entering again showed 1.2 MB. Not reliably reproducible on the board.
+
+**Cause: AMI's own setup code, in every version since 0.6.** AMI's setup does not show the floppy types from CMOS; it overrides them with what POST's drive check found:
+
+1. **POST, checkpoint 74h (`9412` -> `B383`)**, only when floppies are configured (equipment bit): clears 40:8F-96 and steps the head of **both** connectors (`B3DF`: seek to cylinder 48, then back one step at a time looking for track 0). The result goes into the media state bytes **40:90 / 40:91**: `00h` nothing answered, `93h` a 40-track drive, **`02h` an 80-track drive**. A 3.5" drive and a Gotek are 80-track drives, the same as a 1.2 MB 5.25" drive: the test cannot tell them apart.
+2. **POST, `B4AC`** (valid CMOS only): turns `02h` into the 3.5" states, `97h` for CMOS type 3 (720 KB) and `07h` for type 4 (1.44 MB). For types 0, 1 and 2 it leaves `02h`.
+3. **Setup, `BE6B`** (AMI's page code, which still fills the buffer before `bu_setup` takes over at `C009`): per drive, media state bits 2-0 = `0` -> type 0 (Not Installed), `2` -> **type 2 (1.2 MB)**, `3` -> type 1 (360 KB); any other value keeps CMOS. 14h bits 7-6 are then recomputed from the result.
+
+So a drive that is **connected but set to Not Installed** (while the other drive is configured, so the check runs) comes back as 1.2 MB the next time setup is entered, and a save writes it to CMOS. With both drives Not Installed the check does not run and both stay Not Installed, which is why it looked random. The other direction too: a configured drive that does not answer the check showed as Not Installed. 
+**Correction of the 0.6 board test, finding 1:** the emulator's `1.2 MB` for a missing B: was not an emulator artifact. The emulator's floppy controller answers on every unit like an 80-track drive, so it showed exactly this; the board had no drive on B:, so the check found nothing there and setup showed Not Installed.
+
+**Decided with Alex:** setup shows and saves what is in CMOS; AMI's hint that a configured drive does not answer may go.
+
+**What 0.7.7 does:** `fd_cmos` (setup.asm, behind `ROUND6B`), called first in `bu_setup` (after AMI's page code, before the first page is drawn): with a valid CMOS (0Eh bits 7-6 clear, the same test AMI's buffer read at `BCBE` makes) it reloads `[BP+10h]` from CMOS 10h and recomputes 14h bits 7-6 with `fd_fix` (the setter both floppy fields use). With an invalid CMOS AMI's buffer is all zeros and its detected values stay, as before. POST, the POST screen (it reads CMOS) and the boot are unchanged; AMI's check still fills 40:90/91 for INT 13h.
+
+**Tests:** `tools_test.py v077`: on **0.7.6** the case A: 1.44 MB, B: Not Installed shows `Floppy drive B: 1.2 MB, 5¼"` (the bug, reproduced); on 0.7.7 for CMOS 10h = 40h, 04h, 14h, 41h, 34h, 44h and 00h the Summary and the Standard page show the CMOS types, and a save without changes writes 10h unchanged with the right 14h bits 7-6; with Swap On the labels keep their marks and B: stays Not Installed; B: changed to 720 KB is saved as 43h with 14h bits 7-6 = 01. The comment in `v074s` about the emulator's 1.2 MB is updated.
+
+**Result:** `binary/FOXII_BUBIOS_0_7_7.BIN` = `FOXII_STEP6B.BIN` 0.7.7, MD5 `d45c7b021bc89bd2c8bd8bde1a6b87ee` (EVEN `ccbd802bbd5c04ed1f60222960f5812b`, ODD `9486af25244ad9377b26723f3e1c769f`, EVEN_32K `372b1d2c799017b322980631c5c67785`, ODD_32K `019c930a0443a7487f83d83fdf372d26`). On this ROM: `tools_test.py` all parts pass (`v077` 24 checks; `v074`, `v074s`, `fpu` and the others as on 0.7.6); `setup_test.py` all parts pass (on 6b two checks follow the fix: the A/B comparison sets AMI's floppy fields to the CMOS types by hand, as AMI's page shows the drive check's 1.2 MB for B:, and the Summary expects `Floppy B: Not Installed`; on 6a unchanged); `regress.py`, `boot_test.py`, `int6_test.py`, `autodet_test.py`, `bootskip_test.py`, `rom_checks.py`, `analyze_bios.py` pass. `py/build.py 1`-`6a` still give their MD5s. Board test: README, "Testing 0.7.7 on the board".
 
 ## Round 6b: questions for Alex (not started)
 

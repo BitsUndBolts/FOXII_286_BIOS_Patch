@@ -16,7 +16,8 @@
     python3 py/build.py 6b       round 6b (branch stage3-6b-tools): 6a + the tools,
                                  HT12UMB.SYS at F000:6000, the boot key (0.7);
                                  0.7.3: auto-detect of every drive, DEL at F1;
-                                 0.7.4-0.7.6: Swap Floppy Drives, the 287 line
+                                 0.7.4-0.7.6: Swap Floppy Drives, the 287 line;
+                                 0.7.7: setup's floppy types from CMOS
 
 Needs NASM on the PATH; the BIOS's own checksum routines are run on the result
 when Unicorn is installed (pip install unicorn).
@@ -108,12 +109,14 @@ STEPS = {
     # 6b: 0.7.2; 0.7.1 (b1fd81f19b30cbd87ce4b1f433e34476) worked on the board, 0.7.2 moves one line
     # 0.7.3: auto-detect of every drive, the memory test's key line, DEL at the F1 prompt;
     # works on the board (2026-11-21). 0.7.2 (86a6a30af017c77d7042c0bd152bcdd2) worked on the board too
-    # 0.7.6: + the 287 line on the Standard page (branch v074-fpu-line, applied by hand)
+    # 0.7.7: setup shows the floppy types from CMOS 10h (fd_cmos), not AMI's step-test result
+    # 0.7.6: + the 287 line on the Standard page (branch v074-fpu-line, applied by hand);
+    # 0.7.6 was 29f4d1094e05f2a5d6a6671ee47c5162
     # 0.7.5: Swap Floppy Drives (CMOS 3Eh bit 3), the mark in the label ("Floppy B<->A:"); 0.7.4
     # (a916b5990a5b4062cf276e3218bea0f4, the mark after the value) was not burned;
     # 0.7.3 (14880dadef580b6652bd5fe8123d1233) works on the board
     '6b': dict(asm='step6b', out='FOXII_STEP6B', confirmed=None, sections=True,
-               built='29f4d1094e05f2a5d6a6671ee47c5162'),
+               built='d45c7b021bc89bd2c8bd8bde1a6b87ee'),
 }
 ORDER = [1, 2, 3, 4, '5a', '5b', '6a', '6b']              # build order: a round contains everything before it
 RANK = {k: i for i, k in enumerate(ORDER)}

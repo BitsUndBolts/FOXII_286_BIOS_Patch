@@ -349,6 +349,9 @@ bu_setup:
     mov  al, 0x0B
     call A_CMOSWR
     sti
+%ifdef ROUND6B
+    call fd_cmos                   ; 0.7.7: the floppy types from CMOS, not AMI's probe
+%endif
     push 0x40
     pop  ds
     xor  ax, ax
@@ -1109,6 +1112,29 @@ fd_fix:
     jz   .r
     or   byte [bp + 0x14], 0x40
 .r: ret
+
+%ifdef ROUND6B
+; ---------------------------------------------------------------------
+; fd_cmos -- 0.7.7, first in bu_setup: the floppy types back from CMOS 10h.
+; AMI's page code (BE6B) takes them from POST's step test (B383) in
+; 40:90/91 instead: 02h (any 80-track drive) -> 1.2 MB, 93h -> 360 KB,
+; 00h (no answer) -> Not Installed; CMOS only for other values. POST
+; (B4AC) turns 02h into the 3.5" states only for CMOS types 3 / 4, so a
+; connected drive set to Not Installed came back as 1.2 MB (and a save
+; wrote it). Only with a valid CMOS (0Eh bits 7-6 clear), as AMI's own
+; buffer read (BCBE); else AMI's values stay. 14h bits 7-6 again from
+; the types (fd_fix). AX changes.
+; ---------------------------------------------------------------------
+fd_cmos:
+    mov  al, 0x0E
+    call A_CMOSRD
+    test al, 0xC0
+    jnz  fd_fix.r
+    mov  al, 0x10
+    call A_CMOSRD
+    mov  [bp + 0x10], al
+    jmp  short fd_fix
+%endif
 
 ; hard disk types: 12h nibble, or 0Fh and 19h / 1Ah (C3BA)
 hdc_get:

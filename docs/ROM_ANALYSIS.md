@@ -229,6 +229,16 @@ More of the boot path, used by Step 4 (asserted in `analyze_bios.py` section 11)
   RESUME` (`9715`, string `7CFA`) and, unless the errors are only warnings
   (`974B`: a pause instead), waits at `9754`: `MOV AH,0 / INT 16h / CMP
   AH,3Bh / JNE 9754` (9 bytes), then `975D POP BP`. 0.7.3 replaces the loop.
+- **Floppy types in setup** (found in 0.7.7): POST's drive check at
+  checkpoint 74h (`9412` -> `B383`, only with floppies configured) steps
+  both connectors (`B3DF`) and leaves 40:90/91 = `00h` (no answer), `93h`
+  (40-track) or `02h` (80-track: 1.2 MB, 3.5" and Gotek alike). `B4AC`
+  (valid CMOS only) turns `02h` into `97h` / `07h` for CMOS types 3 / 4.
+  AMI's setup page code at `BE6B` then sets each type from it: state bits
+  2-0 `0` -> 0, `2` -> 2 (1.2 MB), `3` -> 1, otherwise CMOS; 14h bits 7-6
+  from the result (`BEA8`). AMI reads CMOS into its buffer only when 0Eh
+  bits 7-6 are clear (`BCBE`). BUBios/286 0.7.7 (`fd_cmos`) reloads 10h
+  from CMOS at `bu_setup`.
 - The POST error messages are in `7AF2-7EB8`; the System Configuration
   box code is at `7000-726A`, with its strings at `726A-755F`.
 
@@ -328,7 +338,7 @@ F000:FFF0 (`C0F0`): every saved change goes through a full POST.
 | Where | What |
 |---|---|
 | `93FD` | checkpoint 73h: IDE soft reset (3F6h = 04h, then 00h), then about 1 s |
-| `9412` | checkpoint 74h: floppy |
+| `9412` | checkpoint 74h: floppy (`B383`: the drive check, 40:90/91; section 7) |
 | `943A` | checkpoint 75h: CMOS 0Eh bits 7:6 set -> skip the disk setup |
 | `9447` | `MOV AL,92h / CALL EE9F`: CMOS 12h; zero -> skip the disk setup (**Step 3 hook 1**) |
 | `9450` | checkpoint 76h: `CALL A857` |

@@ -49,7 +49,7 @@ ROM  = os.environ.get('FOXII_ROM') or os.path.join(ROOT, 'binary', 'FOXII_STEP6A
 REF  = os.path.join(ROOT, 'binary', 'FOXII_STEP5B.BIN')
 IS6B = '6B' in os.path.basename(ROM).upper()
 MAP  = os.path.join(ROOT, 'asm', 'step6b.map' if IS6B else 'step6a.map')
-VER  = '0.7.6' if IS6B else '0.6.1'      # the version the screens show
+VER  = '0.7.7' if IS6B else '0.6.1'      # the version the screens show
 
 TAB, UP, DOWN, PGUP, PGDN = 0x0F, 0x48, 0x50, 0x49, 0x51
 ENTER, ESC, BKSP, F2, F3, F10, KEY_Y, KEY_N, DEL = 0x1C, 0x01, 0x0E, 0x3C, 0x3D, 0x44, 0x15, 0x31, 0x53
@@ -247,7 +247,13 @@ def ab_case(img, ref, only=None):
     print('every option: BUBios/286 and AMI\'s page write the same CMOS')
     for n, ch in enumerate(COMBOS):
         if only is not None and n not in only: continue
-        a = our_run(img, ch); b = ami_run(ref, ch)
+        # 0.7.7: BUBios/286 shows the floppy types from CMOS; AMI's page shows what POST's drive check
+        # found (the emulator's B: answers: 1.2 MB). AMI's page gets CMOS's types (make_cmos: A: 1.44 MB,
+        # B: Not Installed) set by hand, so the rest is still compared byte for byte.
+        cha = dict(ch)
+        if IS6B:
+            cha.setdefault('fda', FL['1.44']); cha.setdefault('fdb', FL['none'])
+        a = our_run(img, ch); b = ami_run(ref, cha)
         what = 'set %d (%s)' % (n, ', '.join('HT12 3 banks' if k == 'banks3' else 'relocation on at the start'
                                              if k == 'cmos38' else '%s %s' % (k, v[0]) for k, v in ch.items()) or 'no change')
         if not check(a.saved is not None and b.saved is not None, '%s: both saved and restarted' % what[:60]): continue
@@ -388,7 +394,7 @@ def pages_case(img, ref):
     check(norm(t[1]) == 'Summary Standard Advanced Chipset Tools Exit', 'tabs: %s' % norm(t[1]))
     key = row(p, 24)
     check(len(key) <= 79 and key.strip().endswith('ESC:Exit'), 'key row fits (%d columns)' % len(key))
-    want = {4: 'Processor 80286 Floppy A: 1.44 MB, 3½"', 5: 'Clock 16 MHz Floppy B: 1.2 MB, 5¼"',
+    want = {4: 'Processor 80286 Floppy A: 1.44 MB, 3½"', 5: 'Clock 16 MHz Floppy B: ' + ('Not Installed' if IS6B else '1.2 MB, 5¼"'),   # 0.7.7: from CMOS
             6: 'Coprocessor None', 7: 'Chipset Headland HT12/A Hard disk C: 977 MB [47]',
             8: '├─ Physical 1986/16/63', 9: 'Base memory 640 KB └─ DOS (ECHS) 992/32/63',
             10: 'Extended memory 3072 KB', 11: 'EMS memory 0 KB Hard disk D: None', 12: 'Shadow RAM Disabled',

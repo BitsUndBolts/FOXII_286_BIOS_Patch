@@ -31,6 +31,9 @@ Parts:
   fpu      0.7.6 (from branch v074-fpu-line): Standard page, row 19 with a 287
            fitted (2048 and 14336 KB extended): fits in 80 columns, nothing
            wraps into row 20
+  v077     0.7.7: setup shows the floppy types from CMOS 10h, not AMI's override
+           from POST's drive check (a connected drive set to Not Installed was
+           shown and saved as 1.2 MB); also checked on 0.7.6, where it fails
   v074s    0.7.4 in setup: the Advanced field, the markers on the Standard and
            Summary pages, saved in 3Eh bit 3
   v073     0.7.3: the memory test's key line (and A/C, DEL shown at once),
@@ -470,8 +473,8 @@ def v074s_case(img, ref):
     def cmos(floppies, bub=0):
         c = make_cmos(floppies=floppies, extra={0x3E: bub, 0x3F: bub ^ 0xA5}); fix_cmos(c)
         return bytes(c)
-    # (two drives: the emulator shows a missing drive's type as 1.2 MB on the setup pages, the board
-    # shows Not Installed - DEVELOPMENT_LOG, 0.6 board test, finding 1)
+    # (two drives: up to 0.7.6 setup showed a drive set to Not Installed as 1.2 MB when it answered
+    # POST's drive check, as every unit does in the emulator - fixed in 0.7.7, part v077)
     p = T.enter(img, cmos=cmos(0x44))
     T.our_goto(p, 'swp')
     check(T.our_value(p, 'swp') == 'Off', 'Advanced: Swap Floppy Drives Off')
@@ -513,9 +516,46 @@ def fpu_case(img, ref):
     p = T.enter(img); T.press(p, [TAB])
     check(norm(rows(p)[19]) == 'Base memory 640 KB Extended memory 3072 KB Coprocessor None', 'no 287: %s' % norm(rows(p)[19]))
 
+def v077_case(img, ref):
+    print('0.7.7: setup shows the floppy types from CMOS, not from POST\'s step test')
+    # The emulator's drive answers POST's step test (B383) on both connectors as an 80-track drive
+    # (40:90/91 = 02h), as a connected Gotek or 3.5" drive does on the board. AMI's page code (BE6B)
+    # turned that into "1.2 MB" for every drive whose CMOS type is not 720 KB / 1.44 MB.
+    FD = {0: 'Not Installed', 1: '360 KB, 5¼"', 2: '1.2 MB, 5¼"', 3: '720 KB, 3½"', 4: '1.44 MB, 3½"'}
+    def cmos(floppies, bub=0):
+        c = make_cmos(floppies=floppies, extra={0x3E: bub, 0x3F: bub ^ 0xA5}); fix_cmos(c)
+        return bytes(c)
+    old = open(os.path.join(ROOT, 'binary', 'FOXII_BUBIOS_0_7_6.BIN'), 'rb').read()
+    p = T.enter(old, cmos=cmos(0x40)); T.press(p, [TAB])
+    check(norm_sp(rows(p)[8]) == 'Floppy drive B: ' + FD[2], '0.7.6 (the bug): B: Not Installed in CMOS shows %r' % norm_sp(rows(p)[8]))
+    for fl in (0x40, 0x04, 0x14, 0x41, 0x34, 0x44, 0x00):
+        a, b = fl >> 4, fl & 15
+        p = T.enter(img, cmos=cmos(fl))
+        r = rows(p)
+        check(norm_sp(r[4]).endswith('Floppy A: ' + FD[a]) and norm_sp(r[5]).endswith('Floppy B: ' + FD[b]),
+              'CMOS 10h = %02X: Summary %r / %r' % (fl, norm_sp(r[4])[-24:], norm_sp(r[5])[-24:]))
+        T.press(p, [TAB]); r = rows(p)
+        check(norm_sp(r[7]) == 'Floppy drive A: ' + FD[a] and norm_sp(r[8]) == 'Floppy drive B: ' + FD[b],
+              'CMOS 10h = %02X: Standard %r / %r' % (fl, norm_sp(r[7]), norm_sp(r[8])))
+        saved = T.our_save(p)
+        two = 0x40 if (a and b) else 0x00
+        check(saved is not None and saved[0x10] == fl and saved[0x14] & 0xC0 == two,
+              'CMOS 10h = %02X: saved unchanged: 10h = %s, 14h bits 7-6 = %s' %
+              (fl, saved and '%02X' % saved[0x10], saved and '%02X' % (saved[0x14] & 0xC0)))
+    # with the swap On the drives are still shown as connected, the mark in the label
+    p = T.enter(img, cmos=cmos(0x40, 0x08)); T.press(p, [TAB]); r = rows(p)
+    check(norm_sp(r[7]) == 'Floppy drive A\x1dB: ' + FD[4] and norm_sp(r[8]) == 'Floppy drive B\x1dA: ' + FD[0],
+          'swap On: %r / %r' % (norm_sp(r[7]), norm_sp(r[8])))
+    # a type changed in setup is still what is saved
+    p = T.enter(img, cmos=cmos(0x40)); T.press(p, [TAB])
+    T.our_set(p, 'fdb', FD[3])
+    saved = T.our_save(p)
+    check(saved is not None and saved[0x10] == 0x43 and saved[0x14] & 0xC0 == 0x40,
+          'B: set to 720 KB: saved 10h = %s, 14h bits 7-6 = %s' % (saved and '%02X' % saved[0x10], saved and '%02X' % (saved[0x14] & 0xC0)))
+
 PARTS = {'umb': umb_case, 'bar': bar_case, 'screen': screen_case, 'info': info_case, 'part': part_case,
          'speed': speed_case, 'mem': mem_case, 'stack': stack_case, 'bootkey': bootkey_case, 'v073': v073_case,
-         'v074': v074_case, 'v074s': v074s_case, 'fpu': fpu_case}
+         'v074': v074_case, 'v074s': v074s_case, 'fpu': fpu_case, 'v077': v077_case}
 
 if __name__ == '__main__':
     img, ref = open(ROM, 'rb').read(), open(REF, 'rb').read()

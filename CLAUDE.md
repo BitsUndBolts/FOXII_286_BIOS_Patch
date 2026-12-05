@@ -50,7 +50,11 @@ and emulators are the reference for the method.
   AMI ROM Diagnostics), 5b (POST screen), 6a (setup), 6b (tools), each on
   its own branch built on the previous one. `main` holds only
   board-confirmed ROMs; a round is merged after Alex confirms it.
-- **0.7.6** (to burn) = 0.7.5 + the commit of branch `v074-fpu-line` applied by hand (not merged): `Extended memory`
+- **0.7.7** (to burn) = 0.7.6 + `fd_cmos` (setup.asm, first in `bu_setup`): with a valid CMOS the floppy types
+  are reloaded from CMOS 10h (14h bits 7-6 via `fd_fix`). AMI's page code (`BE6B`) had overridden them from POST's
+  drive check (40:90/91 = 02h for any 80-track drive -> 1.2 MB), so a connected drive set to Not Installed showed
+  and saved as 1.2 MB. The emulator answers on every floppy unit. Test: `tools_test.py v077`.
+- **0.7.6** (superseded by 0.7.7) = 0.7.5 + the commit of branch `v074-fpu-line` applied by hand (not merged): `Extended memory`
   at col 28 and `Coprocessor` at 55 on the Standard page (a 287 line wrapped into row 20); test `tools_test.py fpu`
   (`fpu=True`). The branch's own 0.7.4 number was never burned; that branch is done.
 - **0.7.5** (0.7.4 = first layout, never burned) is in `main` on top of 0.7.3 (Alex: directly on main): Swap
